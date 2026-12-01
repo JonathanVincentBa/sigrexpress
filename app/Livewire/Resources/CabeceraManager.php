@@ -12,7 +12,9 @@ use App\Models\FormasPago;
 use App\Models\MotivoTraslado;
 use App\Models\Persona;
 use App\Models\Sucursal;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -191,6 +193,9 @@ class CabeceraManager extends Component
 
     public function save(): void
     {
+        $currentUser = $this->currentUser();
+        $currentUserId = Auth::id();
+
         $this->formData = $this->normalizeTextValues($this->formData);
         $this->detalles = $this->normalizeTextValues($this->detalles);
 
@@ -200,7 +205,7 @@ class CabeceraManager extends Component
             'formData.id_forma_pago' => ['required', 'exists:formas_pago,id_formas_pago'],
             'formData.id_persona' => [
                 'required',
-                Rule::exists('persona', 'id_persona')->where(fn ($query) => $query->where('tipo_persona', 'C')),
+                Rule::exists('persona', 'id_persona')->where(fn($query) => $query->where('tipo_persona', 'C')),
             ],
             'formData.ciudad_origen' => ['required', 'string', 'max:50'],
             'formData.ciudad_destino' => ['required', 'string', 'max:50'],
@@ -218,13 +223,13 @@ class CabeceraManager extends Component
                 'min:1',
                 Rule::unique('cabecera', 'num_guia')->ignore($this->selectedId, 'id_cabecera'),
             ],
-            'formData.num_guia_trans' => ['required', 'integer', 'min:0'],
+            'formData.num_guia_trans' => ['nullable', 'string', 'max:50'],
             'formData.fecha_emision' => ['required', 'date'],
             'formData.fecha_recepcion' => ['nullable', 'date'],
             'formData.fecha_cancelacion' => ['nullable', 'date'],
             'formData.guia_rem_cliente' => ['nullable', 'string', 'max:45'],
             'formData.factura_cliente' => ['nullable', 'string', 'max:45'],
-            'formData.flete' => ['required', 'numeric', 'min:0'],
+            'formData.flete' => ['nullable', 'numeric', 'min:0'],
             'formData.recargo' => ['nullable', 'numeric', 'min:0'],
             'formData.prima' => ['nullable', 'numeric', 'min:0'],
             'formData.nombre_recibe' => ['nullable', 'string', 'max:45'],
@@ -240,11 +245,28 @@ class CabeceraManager extends Component
             'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
         ]);
 
-        DB::transaction(function () use ($validated): void {
+        DB::transaction(function () use ($validated, $currentUser, $currentUserId): void {
             $guideData = $validated['formData'];
 
-            if (auth()->user()?->isBranchRestricted()) {
-                $assignedBranch = (int) auth()->user()->id_sucursal;
+            $rawTrans = trim((string) ($guideData['num_guia_trans'] ?? ''));
+            $guideData['num_guia_trans'] = $rawTrans !== '' ? $rawTrans : '0';
+
+            $calculatedFlete = round(
+                collect($validated['detalles'])->sum(
+                    fn($line) => (int) ($line['cantidad'] ?? 0) * (float) ($line['v_unitario'] ?? 0),
+                ),
+                2,
+            );
+
+            $recargo = ($guideData['recargo'] !== '' && $guideData['recargo'] !== null) ? (float) $guideData['recargo'] : 0.0;
+            $prima = ($guideData['prima'] !== '' && $guideData['prima'] !== null) ? (float) $guideData['prima'] : 0.0;
+
+            $guideData['flete'] = $calculatedFlete;
+            $guideData['recargo'] = round($recargo, 2);
+            $guideData['prima'] = round($prima, 2);
+
+            if ($currentUser?->isBranchRestricted()) {
+                $assignedBranch = (int) $currentUser->id_sucursal;
                 $submittedBranch = ! empty($guideData['id_sucursal']) ? (int) $guideData['id_sucursal'] : null;
 
                 if ($submittedBranch !== null && $submittedBranch !== $assignedBranch) {
@@ -257,17 +279,18 @@ class CabeceraManager extends Component
             foreach (['fecha_recepcion', 'fecha_cancelacion'] as $dateField) {
                 $guideData[$dateField] = $guideData[$dateField] ?: null;
             }
+
             $guideData['valor_guia'] = round(
-                (float) $guideData['flete'] + (float) ($guideData['recargo'] ?? 0) + (float) ($guideData['prima'] ?? 0),
+                $calculatedFlete + $recargo + $prima,
                 2,
             );
-            $guideData['id_users'] = auth()->id();
-            $guideData['id_users_update'] = $this->isEditing ? auth()->id() : null;
+            $guideData['id_users'] = $currentUserId;
+            $guideData['id_users_update'] = $this->isEditing ? $currentUserId : null;
 
             if ($this->isEditing) {
                 $guide = Cabecera::query()->findOrFail($this->selectedId);
 
-                if (auth()->user()?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) auth()->user()->id_sucursal) {
+                if ($currentUser?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) $currentUser->id_sucursal) {
                     abort(403, 'No tienes autorización para modificar guías de otra sucursal.');
                 }
             } else {
@@ -308,9 +331,10 @@ class CabeceraManager extends Component
 
     public function prepareDelete(int $id): void
     {
+        $currentUser = $this->currentUser();
         $guide = Cabecera::query()->findOrFail($id);
 
-        if (auth()->user()?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) auth()->user()->id_sucursal) {
+        if ($currentUser?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) $currentUser->id_sucursal) {
             abort(403, 'No tienes autorización para eliminar guías de otra sucursal.');
         }
 
@@ -327,9 +351,10 @@ class CabeceraManager extends Component
             return;
         }
 
+        $currentUser = $this->currentUser();
         $guide = Cabecera::query()->findOrFail($this->deleteId);
 
-        if (auth()->user()?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) auth()->user()->id_sucursal) {
+        if ($currentUser?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) $currentUser->id_sucursal) {
             abort(403, 'No tienes autorización para eliminar guías de otra sucursal.');
         }
 
@@ -352,15 +377,15 @@ class CabeceraManager extends Component
                         $query->where('num_guia', 'like', "%{$search}%")
                             ->orWhere('nom_remitente', 'like', "%{$search}%")
                             ->orWhere('nom_destinatario', 'like', "%{$search}%")
-                            ->orWhereHas('persona', fn ($personQuery) => $personQuery->where('nombre', 'like', "%{$search}%")->orWhere('num_dni', 'like', "%{$search}%"));
+                            ->orWhereHas('persona', fn($personQuery) => $personQuery->where('nombre', 'like', "%{$search}%")->orWhere('num_dni', 'like', "%{$search}%"));
                     });
                 })
                 ->latest('id_cabecera')
                 ->paginate(10),
             'sucursales' => Sucursal::query()
                 ->with([
-                    'empresa' => fn ($query) => $query->withTrashed(),
-                    'ciudad' => fn ($query) => $query->withTrashed(),
+                    'empresa' => fn($query) => $query->withTrashed(),
+                    'ciudad' => fn($query) => $query->withTrashed(),
                 ])
                 ->orderBy('id_sucursal')
                 ->get(),
@@ -368,9 +393,20 @@ class CabeceraManager extends Component
             'formasPago' => FormasPago::query()->orderBy('descripcion')->get(),
             'ciudades' => Ciudad::query()->orderBy('descripcion')->get(),
             'clientes' => $this->clientSearchResults(),
-            'empresas' => Empresa::query()->where('estado', '1')->orderBy('razon_social')->get(),
-            'cargos' => Cargo::query()->where('estado', '1')->orderBy('descripcion')->get(),
+            'empresas' => $this->showQuickCustomerModal
+                ? Empresa::query()->where('estado', '1')->orderBy('razon_social')->get()
+                : collect(),
+            'cargos' => $this->showQuickCustomerModal
+                ? Cargo::query()->where('estado', '1')->orderBy('descripcion')->get()
+                : collect(),
         ]);
+    }
+
+    private function currentUser(): ?User
+    {
+        $user = Auth::user();
+
+        return $user instanceof User ? $user : null;
     }
 
     /**
@@ -378,9 +414,9 @@ class CabeceraManager extends Component
      */
     private function defaultFormData(): array
     {
-        $nextNumber = ((int) Cabecera::withTrashed()->max('num_guia')) + 1;
-        $defaultBranchId = auth()->user()?->isBranchRestricted()
-            ? (string) auth()->user()->id_sucursal
+        $currentUser = $this->currentUser();
+        $defaultBranchId = $currentUser?->isBranchRestricted()
+            ? (string) $currentUser->id_sucursal
             : '';
 
         return [
@@ -398,16 +434,16 @@ class CabeceraManager extends Component
             'dni_destinatario' => '',
             'direccion_destinatario' => '',
             'fono_destinatario' => '',
-            'num_guia' => $nextNumber,
-            'num_guia_trans' => $nextNumber,
+            'num_guia' => '',
+            'num_guia_trans' => '',
             'fecha_emision' => now()->format('Y-m-d\TH:i'),
             'fecha_recepcion' => '',
             'fecha_cancelacion' => '',
             'guia_rem_cliente' => '',
             'factura_cliente' => '',
-            'flete' => '0.00',
-            'recargo' => '0.00',
-            'prima' => '0.00',
+            'flete' => '',
+            'recargo' => '',
+            'prima' => '',
             'nombre_recibe' => '',
             'dni_recibe' => '',
             'estatus_entrega' => '',
@@ -418,34 +454,36 @@ class CabeceraManager extends Component
     }
 
     /**
-     * @return array{id_detalle: null, cantidad: int, descripcion: string, v_unitario: string}
+     * @return array{id_detalle: null, cantidad: int|string, descripcion: string, v_unitario: int|float|string}
      */
     private function emptyDetail(): array
     {
         return [
             'id_detalle' => null,
-            'cantidad' => 1,
+            'cantidad' => '',
             'descripcion' => '',
-            'v_unitario' => '0.00',
+            'v_unitario' => '',
         ];
     }
 
     private function loadGuide(int $id): void
     {
+        $currentUser = $this->currentUser();
         $guide = Cabecera::query()
-            ->with(['persona' => fn ($query) => $query->withTrashed(), 'detalles'])
+            ->with(['persona' => fn($query) => $query->withTrashed(), 'detalles'])
             ->findOrFail($id);
 
-        if (auth()->user()?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) auth()->user()->id_sucursal) {
+        if ($currentUser?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) $currentUser->id_sucursal) {
             abort(403, 'No tienes autorización para acceder a una guía de otra sucursal.');
         }
+
         $this->selectedId = $guide->id_cabecera;
         $this->formData = $guide->only(array_keys($this->defaultFormData()));
         $this->formData['fecha_emision'] = $guide->fecha_emision->format('Y-m-d\TH:i');
         $this->formData['fecha_recepcion'] = $guide->fecha_recepcion?->format('Y-m-d\TH:i') ?? '';
         $this->formData['fecha_cancelacion'] = $guide->fecha_cancelacion?->format('Y-m-d\TH:i') ?? '';
         $this->clientSearch = "{$guide->persona->nombre} · {$guide->persona->num_dni}";
-        $this->detalles = $guide->detalles->map(fn ($detail) => [
+        $this->detalles = $guide->detalles->map(fn($detail) => [
             'id_detalle' => $detail->id_detalle,
             'cantidad' => $detail->cantidad,
             'descripcion' => $detail->descripcion,
