@@ -49,10 +49,10 @@
 
     @if ($showModal)
         @php
-            $guideAmount = (float) ($formData['flete'] ?? 0)
+            $itemsAmount = round(collect($detalles)->sum(fn ($detail) => round((int) ($detail['cantidad'] ?? 0) * (float) ($detail['v_unitario'] ?? 0), 2)), 2);
+            $guideAmount = $itemsAmount
                 + (float) ($formData['recargo'] ?? 0)
                 + (float) ($formData['prima'] ?? 0);
-            $itemsAmount = collect($detalles)->sum(fn ($detail) => (int) ($detail['cantidad'] ?? 0) * (float) ($detail['v_unitario'] ?? 0));
         @endphp
         <div class="resource-modal-backdrop">
             <section class="resource-modal" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title" style="width: min(96vw, 1350px); height: 92vh; max-height: 95vh; display: flex; flex-direction: column; border-radius: 16px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);">
@@ -85,17 +85,18 @@
                             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
                                 <div class="field">
                                     <label for="guide-number" style="font-weight: 600; color: #475569;">N.º de guía *</label>
-                                    <input wire:model="formData.num_guia" id="guide-number" type="number" class="control" min="1" @disabled($isViewing)>
+                                    <input wire:model="formData.num_guia" id="guide-number" type="number" class="control" min="1" placeholder="Ingresa el número de la guía" @disabled($isViewing)>
                                     @error('formData.num_guia') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
-                                    <label for="guide-transport-number" style="font-weight: 600; color: #475569;">N.º guía de transporte *</label>
-                                    <input wire:model="formData.num_guia_trans" id="guide-transport-number" type="number" class="control" min="0" @disabled($isViewing)>
+                                    <label for="guide-transport-number" style="font-weight: 600; color: #475569;">N.º guía del transportista</label>
+                                    <input wire:model="formData.num_guia_trans" id="guide-transport-number" type="number" class="control" min="0" placeholder="Opcional: número de guía del transportista" @disabled($isViewing)>
                                     @error('formData.num_guia_trans') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
                                     <label for="guide-date" style="font-weight: 600; color: #475569;">Fecha de emisión *</label>
-                                    <input wire:model="formData.fecha_emision" id="guide-date" type="datetime-local" class="control" @disabled($isViewing)>
+                                    <input wire:model="formData.fecha_emision" id="guide-date" type="datetime-local" class="control" placeholder="Selecciona fecha y hora de emisión" @disabled($isViewing)>
+                                    <small class="muted">Selecciona la fecha y hora en que se emite la guía.</small>
                                     @error('formData.fecha_emision') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
@@ -189,7 +190,7 @@
                                                 <span style="color: #0284c7; font-weight: 700; font-size: 12px;">Seleccionar</span>
                                             </button>
                                         @empty
-                                            <div style="padding: 12px; text-align: center; color: #64748b; font-size: 12px;">No hay clientes que coincidan.</div>
+                                            <div style="padding: 12px; text-align: center; color: #64748b; font-size: 12px;">No hay clientes que coincidan con la búsqueda.</div>
                                             <div style="padding: 8px; text-align: center;">
                                                 <button wire:click="openQuickCustomerModal" type="button" class="button secondary" style="font-size: 11px;">+ Crear nuevo cliente</button>
                                             </div>
@@ -199,22 +200,22 @@
                                 <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap: 12px;">
                                     <div class="field">
                                         <label style="font-weight: 600; color: #475569;">Nombre remitente *</label>
-                                        <input wire:model="formData.nom_remitente" type="text" class="control" maxlength="50" @disabled($isViewing)>
+                                        <input wire:model="formData.nom_remitente" type="text" class="control" maxlength="50" placeholder="Nombre completo o razón social del remitente" @disabled($isViewing)>
                                         @error('formData.nom_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label style="font-weight: 600; color: #475569;">Identificación *</label>
-                                        <input wire:model="formData.dni_remitente" type="text" class="control" maxlength="20" @disabled($isViewing)>
+                                        <input wire:model="formData.dni_remitente" type="text" class="control" maxlength="20" placeholder="Cédula, RUC o pasaporte del remitente" @disabled($isViewing)>
                                         @error('formData.dni_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field field-wide" style="grid-column: 1 / -1;">
                                         <label style="font-weight: 600; color: #475569;">Dirección *</label>
-                                        <input wire:model="formData.direccion_remitente" type="text" class="control" maxlength="100" @disabled($isViewing)>
+                                        <input wire:model="formData.direccion_remitente" type="text" class="control" maxlength="100" placeholder="Dirección completa del remitente" @disabled($isViewing)>
                                         @error('formData.direccion_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label style="font-weight: 600; color: #475569;">Teléfono *</label>
-                                        <input wire:model="formData.fono_remitente" type="text" class="control" maxlength="20" @disabled($isViewing)>
+                                        <input wire:model="formData.fono_remitente" type="text" class="control" maxlength="20" placeholder="Teléfono de contacto del remitente" @disabled($isViewing)>
                                         @error('formData.fono_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                 </div>
@@ -229,22 +230,22 @@
                                 <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 36px;">
                                     <div class="field">
                                         <label style="font-weight: 600; color: #475569;">Nombre destinatario *</label>
-                                        <input wire:model="formData.nom_destinatario" type="text" class="control" maxlength="50" @disabled($isViewing)>
+                                        <input wire:model="formData.nom_destinatario" type="text" class="control" maxlength="50" placeholder="Nombre completo o razón social del destinatario" @disabled($isViewing)>
                                         @error('formData.nom_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label style="font-weight: 600; color: #475569;">Identificación</label>
-                                        <input wire:model="formData.dni_destinatario" type="text" class="control" maxlength="20" @disabled($isViewing)>
+                                        <input wire:model="formData.dni_destinatario" type="text" class="control" maxlength="20" placeholder="Opcional: cédula, RUC o pasaporte" @disabled($isViewing)>
                                         @error('formData.dni_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field field-wide" style="grid-column: 1 / -1;">
                                         <label style="font-weight: 600; color: #475569;">Dirección</label>
-                                        <input wire:model="formData.direccion_destinatario" type="text" class="control" maxlength="100" @disabled($isViewing)>
+                                        <input wire:model="formData.direccion_destinatario" type="text" class="control" maxlength="100" placeholder="Opcional: dirección completa del destinatario" @disabled($isViewing)>
                                         @error('formData.direccion_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label style="font-weight: 600; color: #475569;">Teléfono</label>
-                                        <input wire:model="formData.fono_destinatario" type="text" class="control" maxlength="20" @disabled($isViewing)>
+                                        <input wire:model="formData.fono_destinatario" type="text" class="control" maxlength="20" placeholder="Opcional: teléfono de contacto" @disabled($isViewing)>
                                         @error('formData.fono_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                 </div>
@@ -263,89 +264,89 @@
                                 @endunless
                             </div>
 
-                            <div style="display: grid; gap: 10px;">
-                                @foreach ($detalles as $index => $detail)
-                                    <div style="display: grid; grid-template-columns: 90px 1fr 130px 130px 40px; align-items: center; gap: 12px; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0;" wire:key="guide-detail-{{ $detail['id_detalle'] ?? 'new-'.$index }}">
-                                        <div class="field">
-                                            <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">Cantidad *</label>
-                                            <input wire:model.live="detalles.{{ $index }}.cantidad" type="number" class="control" min="1" @disabled($isViewing)>
+                            <div
+                                wire:key="guide-calculations-{{ $selectedId ?? 'new' }}-{{ count($detalles) }}"
+                                x-data="{
+                                    itemTotal: 0,
+                                    guideTotal: 0,
+                                    recalculate() {
+                                        const lines = Array.from(this.$el.querySelectorAll('[data-guide-line]'));
+                                        let itemTotal = 0;
+
+                                        lines.forEach((line) => {
+                                            const quantity = Number(line.querySelector('[data-guide-quantity]').value) || 0;
+                                            const unitValue = Number(line.querySelector('[data-guide-unit-value]').value) || 0;
+                                            const lineTotal = Math.round(quantity * unitValue * 100) / 100;
+
+                                            line.querySelector('[data-guide-line-total]').textContent = this.formatAmount(lineTotal);
+                                            itemTotal += lineTotal;
+                                        });
+
+                                        this.itemTotal = Math.round(itemTotal * 100) / 100;
+                                        const recargo = Number(this.$el.querySelector('[data-guide-recargo]').value) || 0;
+                                        const prima = Number(this.$el.querySelector('[data-guide-prima]').value) || 0;
+                                        this.guideTotal = Math.round((this.itemTotal + recargo + prima) * 100) / 100;
+                                    },
+                                    formatAmount(amount) {
+                                        return new Intl.NumberFormat('en-US', {
+                                            minimumFractionDigits: 2,
+                                            maximumFractionDigits: 2,
+                                        }).format(amount);
+                                    },
+                                }"
+                                x-init="recalculate()"
+                                x-on:input="if ($event.target.matches('[data-guide-amount-input]')) recalculate()"
+                            >
+                                <div style="display: grid; gap: 10px;">
+                                    @foreach ($detalles as $index => $detail)
+                                        <div data-guide-line style="display: grid; grid-template-columns: 90px 1fr 130px 130px 40px; align-items: center; gap: 12px; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0;" wire:key="guide-detail-{{ $detail['id_detalle'] ?? 'new-'.$index }}">
+                                            <div class="field">
+                                                <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">Cantidad *</label>
+                                                <input wire:model="detalles.{{ $index }}.cantidad" type="number" class="control" min="1" placeholder="Ej.: 1" data-guide-amount-input data-guide-quantity @disabled($isViewing)>
+                                            </div>
+                                            <div class="field">
+                                                <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">Artículo / descripción *</label>
+                                                <input wire:model="detalles.{{ $index }}.descripcion" type="text" class="control" maxlength="100" placeholder="Nombre y descripción del artículo" @disabled($isViewing)>
+                                            </div>
+                                            <div class="field">
+                                                <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">V. Unitario *</label>
+                                                <input wire:model="detalles.{{ $index }}.v_unitario" type="number" class="control" min="0" step="0.01" placeholder="Ej.: 25.00" data-guide-amount-input data-guide-unit-value @disabled($isViewing)>
+                                            </div>
+                                            <div class="field">
+                                                <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">Total línea</label>
+                                                <div class="control" style="background: #fff; font-weight: 700; display: flex; align-items: center;">$<span data-guide-line-total>{{ number_format(round((int) ($detail['cantidad'] ?? 0) * (float) ($detail['v_unitario'] ?? 0), 2), 2) }}</span></div>
+                                            </div>
+                                            @unless ($isViewing)
+                                                <button wire:click="prepareRemoveDetail({{ $index }})" type="button" class="text-button danger" title="Quitar línea" style="font-size: 20px; font-weight: 700; text-align: center;">×</button>
+                                            @endunless
                                         </div>
-                                        <div class="field">
-                                            <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">Artículo / descripción *</label>
-                                            <input wire:model="detalles.{{ $index }}.descripcion" type="text" class="control" maxlength="100" @disabled($isViewing)>
-                                        </div>
-                                        <div class="field">
-                                            <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">V. Unitario *</label>
-                                            <input wire:model.live="detalles.{{ $index }}.v_unitario" type="number" class="control" min="0" step="0.01" @disabled($isViewing)>
-                                        </div>
-                                        <div class="field">
-                                            <label style="font-size: 10.5px; font-weight: 600; color: #64748b;">Total línea</label>
-                                            <div class="control" style="background: #fff; font-weight: 700; display: flex; align-items: center;">${{ number_format((int) ($detail['cantidad'] ?? 0) * (float) ($detail['v_unitario'] ?? 0), 2) }}</div>
-                                        </div>
-                                        @unless ($isViewing)
-                                            <button wire:click="prepareRemoveDetail({{ $index }})" type="button" class="text-button danger" title="Quitar línea" style="font-size: 20px; font-weight: 700; text-align: center;">×</button>
-                                        @endunless
+                                        @error("detalles.{$index}.cantidad") <span class="field-error">{{ $message }}</span> @enderror
+                                        @error("detalles.{$index}.descripcion") <span class="field-error">{{ $message }}</span> @enderror
+                                        @error("detalles.{$index}.v_unitario") <span class="field-error">{{ $message }}</span> @enderror
+                                    @endforeach
+                                </div>
+
+                                <!-- Totales de Flete / Recargo / Prima -->
+                                <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 20px; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                                    <div class="field" style="background: #f1f5f9; padding: 8px; border-radius: 6px;">
+                                        <label style="font-weight: 700; color: #475569;">Flete</label>
+                                        <div style="font-size: 16px; font-weight: 800; color: #334155; margin-top: 4px;">$<span x-text="formatAmount(itemTotal)">{{ number_format($itemsAmount, 2) }}</span></div>
+                                        <small class="muted">Calculado según el valor de los artículos.</small>
                                     </div>
-                                    @error("detalles.{$index}.cantidad") <span class="field-error">{{ $message }}</span> @enderror
-                                    @error("detalles.{$index}.descripcion") <span class="field-error">{{ $message }}</span> @enderror
-                                    @error("detalles.{$index}.v_unitario") <span class="field-error">{{ $message }}</span> @enderror
-                                @endforeach
-                            </div>
-
-                            <!-- Totales de Flete / Recargo / Prima -->
-                            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-top: 20px; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Flete *</label>
-                                    <input wire:model.live="formData.flete" type="number" class="control" min="0" step="0.01" @disabled($isViewing)>
-                                    @error('formData.flete') <span class="field-error">{{ $message }}</span> @enderror
-                                </div>
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Recargo</label>
-                                    <input wire:model.live="formData.recargo" type="number" class="control" min="0" step="0.01" @disabled($isViewing)>
-                                    @error('formData.recargo') <span class="field-error">{{ $message }}</span> @enderror
-                                </div>
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Prima</label>
-                                    <input wire:model.live="formData.prima" type="number" class="control" min="0" step="0.01" @disabled($isViewing)>
-                                    @error('formData.prima') <span class="field-error">{{ $message }}</span> @enderror
-                                </div>
-                                <div class="field" style="background: #e0f2fe; padding: 8px; border-radius: 6px;">
-                                    <label style="font-weight: 700; color: #0369a1;">Valor Total Guía</label>
-                                    <div style="font-size: 16px; font-weight: 800; color: #0369a1; margin-top: 4px;">${{ number_format($guideAmount, 2) }}</div>
-                                </div>
-                                <div class="field" style="background: #f1f5f9; padding: 8px; border-radius: 6px;">
-                                    <label style="font-weight: 700; color: #475569;">Valor Artículos</label>
-                                    <div style="font-size: 16px; font-weight: 800; color: #334155; margin-top: 4px;">${{ number_format($itemsAmount, 2) }}</div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- SECCIÓN 4: REFERENCIAS Y OBSERVACIONES -->
-                        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px;">
-                                <span style="font-size: 16px;">📝</span>
-                                <h3 style="margin: 0; font-size: 14px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.03em;">5. Referencias y Notas Adicionales</h3>
-                            </div>
-                            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Guía del cliente</label>
-                                    <input wire:model="formData.guia_rem_cliente" type="text" class="control" maxlength="45" @disabled($isViewing)>
-                                </div>
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Factura del cliente</label>
-                                    <input wire:model="formData.factura_cliente" type="text" class="control" maxlength="45" @disabled($isViewing)>
-                                </div>
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Fecha de recepción</label>
-                                    <input wire:model="formData.fecha_recepcion" type="datetime-local" class="control" @disabled($isViewing)>
-                                </div>
-                                <div class="field">
-                                    <label style="font-weight: 600; color: #475569;">Nombre quien recibe</label>
-                                    <input wire:model="formData.nombre_recibe" type="text" class="control" maxlength="45" @disabled($isViewing)>
-                                </div>
-                                <div class="field field-wide" style="grid-column: 1 / -1;">
-                                    <label style="font-weight: 600; color: #475569;">Observaciones</label>
-                                    <textarea wire:model="formData.nota" class="control" rows="2" @disabled($isViewing)></textarea>
+                                    <div class="field">
+                                        <label style="font-weight: 600; color: #475569;">Recargo</label>
+                                        <input wire:model="formData.recargo" type="number" class="control" min="0" step="0.01" placeholder="Opcional: recargo en USD" data-guide-amount-input data-guide-recargo @disabled($isViewing)>
+                                        @error('formData.recargo') <span class="field-error">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="field">
+                                        <label style="font-weight: 600; color: #475569;">Prima</label>
+                                        <input wire:model="formData.prima" type="number" class="control" min="0" step="0.01" placeholder="Opcional: prima en USD" data-guide-amount-input data-guide-prima @disabled($isViewing)>
+                                        @error('formData.prima') <span class="field-error">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="field" style="background: #e0f2fe; padding: 8px; border-radius: 6px;">
+                                        <label style="font-weight: 700; color: #0369a1;">Valor Total Guía</label>
+                                        <div style="font-size: 16px; font-weight: 800; color: #0369a1; margin-top: 4px;">$<span x-text="formatAmount(guideTotal)">{{ number_format($guideAmount, 2) }}</span></div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -396,7 +397,7 @@
                             </div>
                             <div class="field field-wide">
                                 <label for="quick-customer-name">Nombres y apellidos *</label>
-                                <input wire:model="quickCustomer.nombre" id="quick-customer-name" type="text" class="control" maxlength="100" autocomplete="name">
+                                <input wire:model="quickCustomer.nombre" id="quick-customer-name" type="text" class="control" maxlength="100" placeholder="Nombres y apellidos completos" autocomplete="name">
                                 @error('quickCustomer.nombre') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field">
@@ -410,17 +411,17 @@
                             </div>
                             <div class="field">
                                 <label for="quick-customer-id">Número de identificación *</label>
-                                <input wire:model="quickCustomer.num_dni" id="quick-customer-id" type="text" class="control" maxlength="20">
+                                <input wire:model="quickCustomer.num_dni" id="quick-customer-id" type="text" class="control" maxlength="20" placeholder="Número de cédula, RUC o pasaporte">
                                 @error('quickCustomer.num_dni') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field field-wide">
                                 <label for="quick-customer-address">Dirección *</label>
-                                <input wire:model="quickCustomer.direccion" id="quick-customer-address" type="text" class="control" maxlength="500" autocomplete="street-address">
+                                <input wire:model="quickCustomer.direccion" id="quick-customer-address" type="text" class="control" maxlength="500" placeholder="Calle, número, ciudad y referencias" autocomplete="street-address">
                                 @error('quickCustomer.direccion') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field">
                                 <label for="quick-customer-phone">Teléfono *</label>
-                                <input wire:model="quickCustomer.telefono" id="quick-customer-phone" type="text" class="control" maxlength="20" autocomplete="tel">
+                                <input wire:model="quickCustomer.telefono" id="quick-customer-phone" type="text" class="control" maxlength="20" placeholder="Número de teléfono de contacto" autocomplete="tel">
                                 @error('quickCustomer.telefono') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                         </div>

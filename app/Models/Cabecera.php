@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\AssignedBranchScope;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -10,7 +11,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
-use App\Models\Scopes\AssignedBranchScope;
 
 /**
  * @property int $id_cabecera
@@ -32,7 +32,7 @@ use App\Models\Scopes\AssignedBranchScope;
  * @property string|null $direccion_destinatario
  * @property string|null $fono_destinatario
  * @property int $num_guia
- * @property int $num_guia_trans
+ * @property int|null $num_guia_trans
  * @property Carbon $fecha_emision
  * @property Carbon|null $fecha_recepcion
  * @property string|null $guia_rem_cliente

@@ -194,6 +194,10 @@ class CabeceraManager extends Component
         $this->formData = $this->normalizeTextValues($this->formData);
         $this->detalles = $this->normalizeTextValues($this->detalles);
 
+        if (trim((string) ($this->formData['num_guia_trans'] ?? '')) === '') {
+            $this->formData['num_guia_trans'] = null;
+        }
+
         $validated = $this->validate([
             'formData.id_sucursal' => ['required', 'exists:sucursal,id_sucursal'],
             'formData.id_motivo_traslado' => ['required', 'exists:motivo_traslado,id_motivo_traslado'],
@@ -218,13 +222,12 @@ class CabeceraManager extends Component
                 'min:1',
                 Rule::unique('cabecera', 'num_guia')->ignore($this->selectedId, 'id_cabecera'),
             ],
-            'formData.num_guia_trans' => ['required', 'integer', 'min:0'],
+            'formData.num_guia_trans' => ['nullable', 'integer', 'min:0'],
             'formData.fecha_emision' => ['required', 'date'],
             'formData.fecha_recepcion' => ['nullable', 'date'],
             'formData.fecha_cancelacion' => ['nullable', 'date'],
             'formData.guia_rem_cliente' => ['nullable', 'string', 'max:45'],
             'formData.factura_cliente' => ['nullable', 'string', 'max:45'],
-            'formData.flete' => ['required', 'numeric', 'min:0'],
             'formData.recargo' => ['nullable', 'numeric', 'min:0'],
             'formData.prima' => ['nullable', 'numeric', 'min:0'],
             'formData.nombre_recibe' => ['nullable', 'string', 'max:45'],
@@ -257,6 +260,15 @@ class CabeceraManager extends Component
             foreach (['fecha_recepcion', 'fecha_cancelacion'] as $dateField) {
                 $guideData[$dateField] = $guideData[$dateField] ?: null;
             }
+            $guideData['flete'] = round(
+                collect($validated['detalles'])->sum(
+                    fn ($detail) => round(
+                        (int) $detail['cantidad'] * round((float) $detail['v_unitario'], 2),
+                        2,
+                    ),
+                ),
+                2,
+            );
             $guideData['valor_guia'] = round(
                 (float) $guideData['flete'] + (float) ($guideData['recargo'] ?? 0) + (float) ($guideData['prima'] ?? 0),
                 2,
@@ -280,11 +292,13 @@ class CabeceraManager extends Component
             $retainedDetailIds = [];
 
             foreach ($validated['detalles'] as $line) {
+                $unitValue = round((float) $line['v_unitario'], 2);
+
                 $detailData = [
                     'cantidad' => (int) $line['cantidad'],
                     'descripcion' => $line['descripcion'],
-                    'v_unitario' => round((float) $line['v_unitario'], 2),
-                    'v_parcial' => round((int) $line['cantidad'] * (float) $line['v_unitario'], 2),
+                    'v_unitario' => $unitValue,
+                    'v_parcial' => round((int) $line['cantidad'] * $unitValue, 2),
                 ];
 
                 if (! empty($line['id_detalle'])) {
@@ -378,7 +392,6 @@ class CabeceraManager extends Component
      */
     private function defaultFormData(): array
     {
-        $nextNumber = ((int) Cabecera::withTrashed()->max('num_guia')) + 1;
         $defaultBranchId = auth()->user()?->isBranchRestricted()
             ? (string) auth()->user()->id_sucursal
             : '';
@@ -398,14 +411,13 @@ class CabeceraManager extends Component
             'dni_destinatario' => '',
             'direccion_destinatario' => '',
             'fono_destinatario' => '',
-            'num_guia' => $nextNumber,
-            'num_guia_trans' => $nextNumber,
+            'num_guia' => '',
+            'num_guia_trans' => '',
             'fecha_emision' => now()->format('Y-m-d\TH:i'),
             'fecha_recepcion' => '',
             'fecha_cancelacion' => '',
             'guia_rem_cliente' => '',
             'factura_cliente' => '',
-            'flete' => '0.00',
             'recargo' => '0.00',
             'prima' => '0.00',
             'nombre_recibe' => '',
@@ -464,19 +476,45 @@ class CabeceraManager extends Component
     {
         $search = trim($this->clientSearch);
 
-        if (mb_strlen($search) < 2) {
-            return Persona::query()->whereRaw('1 = 0')->get();
+        if (
+            ! $this->showModal
+            || $this->isViewing
+            || $this->showQuickCustomerModal
+            || ! empty($this->formData['id_persona'])
+            || mb_strlen($search) < 2
+        ) {
+            return new Collection;
         }
 
-        return Persona::query()
+        $supportsFullText = in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
+        $searchByDni = $supportsFullText && ctype_digit($search);
+
+        $query = Persona::query()
+            ->select(['id_persona', 'nombre', 'tipo_dni', 'num_dni'])
             ->where('tipo_persona', 'C')
-            ->where('estado', '1')
-            ->where(function ($query) use ($search): void {
+            ->where('estado', '1');
+
+        if (! $supportsFullText) {
+            $query->where(function ($query) use ($search): void {
                 $query->where('nombre', 'like', "%{$search}%")
                     ->orWhere('num_dni', 'like', "%{$search}%");
-            })
-            ->orderBy('nombre')
-            ->limit(8)
-            ->get();
+            });
+        } elseif ($searchByDni) {
+            $query->where('num_dni', 'like', "{$search}%");
+        } else {
+            $searchTerms = preg_split('/[^\p{L}\p{N}]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $fullTextSearch = collect($searchTerms)
+                ->filter(fn (string $term): bool => mb_strlen($term) >= 3)
+                ->map(fn (string $term): string => "+{$term}*")
+                ->implode(' ');
+
+            if ($fullTextSearch === '') {
+                $query->where('nombre', 'like', "{$search}%");
+            } else {
+                $query->whereFullText('nombre', $fullTextSearch, ['mode' => 'boolean']);
+            }
+        }
+
+        return $query->orderBy($searchByDni ? 'num_dni' : 'nombre')->limit(8)->get();
     }
 }

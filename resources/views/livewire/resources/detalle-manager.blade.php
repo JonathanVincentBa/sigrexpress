@@ -100,17 +100,17 @@
                             </div>
                             <div class="field">
                                 <label for="detail-quantity">Cantidad *</label>
-                                <input wire:model.live="cantidad" id="detail-quantity" type="number" class="control" min="1" @disabled($isViewing)>
+                                <input wire:model.live="cantidad" id="detail-quantity" type="number" class="control" min="1" placeholder="Ej.: 1 unidad" @disabled($isViewing)>
                                 @error('cantidad') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field">
                                 <label for="detail-unit-value">Valor unitario *</label>
-                                <input wire:model.live="v_unitario" id="detail-unit-value" type="number" class="control" min="0" step="0.01" @disabled($isViewing)>
+                                <input wire:model.live="v_unitario" id="detail-unit-value" type="number" class="control" min="0" step="0.01" placeholder="Ej.: 25.00 USD" @disabled($isViewing)>
                                 @error('v_unitario') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field field-wide">
                                 <label for="detail-description">Artículo / descripción *</label>
-                                <input wire:model="descripcion" id="detail-description" type="text" class="control" maxlength="100" @disabled($isViewing)>
+                                <input wire:model="descripcion" id="detail-description" type="text" class="control" maxlength="100" placeholder="Nombre y descripción del artículo" @disabled($isViewing)>
                                 @error('descripcion') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field">

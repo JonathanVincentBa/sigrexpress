@@ -436,6 +436,7 @@ it('saves a guide and calculates each detail line and guide charge', function ()
 
     Livewire::test(CabeceraManager::class)
         ->call('create')
+        ->set('formData.num_guia', '1234567890')
         ->set('formData.id_sucursal', $branch->id_sucursal)
         ->set('formData.id_motivo_traslado', $reason->id_motivo_traslado)
         ->set('formData.id_forma_pago', $payment->id_formas_pago)
@@ -445,12 +446,11 @@ it('saves a guide and calculates each detail line and guide charge', function ()
         ->set('formData.dni_destinatario', '1712345678')
         ->set('formData.direccion_destinatario', 'Calle 2')
         ->set('formData.fono_destinatario', '0990000000')
-        ->set('formData.flete', '12.50')
         ->set('formData.recargo', '2.00')
         ->set('formData.prima', '2.75')
         ->set('detalles.0.cantidad', 2)
         ->set('detalles.0.descripcion', 'Caja de repuestos')
-        ->set('detalles.0.v_unitario', '30.00')
+        ->set('detalles.0.v_unitario', '30.006')
         ->call('addDetail')
         ->assertSet('showDetailDeleteModal', false)
         ->call('prepareRemoveDetail', 1)
@@ -464,11 +464,22 @@ it('saves a guide and calculates each detail line and guide charge', function ()
 
     $guide = Cabecera::query()->with('detalles')->firstOrFail();
 
-    expect((float) $guide->valor_guia)->toBe(17.25);
-    expect((float) $guide->detalles->sole()->v_parcial)->toBe(60.0);
+    expect($guide->num_guia_trans)->toBeNull()
+        ->and((float) $guide->flete)->toBe(60.02)
+        ->and((float) $guide->valor_guia)->toBe(64.77);
+    expect((float) $guide->detalles->sole()->v_parcial)->toBe(60.02);
     expect($guide->nom_destinatario)->toBe('DESTINATARIO DE PRUEBA')
         ->and($guide->detalles->sole()->descripcion)->toBe('CAJA DE REPUESTOS');
     expect($guide->id_users)->toBe($user->id);
+});
+
+it('leaves guide number fields empty when creating a guide', function () {
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(CabeceraManager::class)
+        ->call('create')
+        ->assertSet('formData.num_guia', '')
+        ->assertSet('formData.num_guia_trans', '');
 });
 
 it('prefills a quick customer from the guide search and selects the saved customer', function () {
@@ -480,6 +491,8 @@ it('prefills a quick customer from the guide search and selects the saved custom
         ->set('clientSearch', 'Prueba')
         ->assertSee('Cliente de Prueba')
         ->assertDontSee('Crear nuevo cliente')
+        ->set('clientSearch', '1712')
+        ->assertSee('Cliente de Prueba')
         ->set('clientSearch', '1798765432001')
         ->assertSee('No hay clientes que coincidan con la búsqueda.')
         ->assertSee('Crear nuevo cliente')
