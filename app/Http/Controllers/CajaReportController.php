@@ -18,7 +18,7 @@ class CajaReportController extends Controller
         $fecha = $request->input('fecha', now('America/Guayaquil')->toDateString());
 
         $validated = validator(['fecha' => $fecha], [
-            'fecha' => ['required', 'date'],
+            'fecha' => ['required', 'date', 'before_or_equal:'.now('America/Guayaquil')->toDateString()],
         ])->validate();
 
         $query = Cabecera::query()
@@ -51,6 +51,7 @@ class CajaReportController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
+        abort_unless($actor->can('cajas.gestionar'), 403);
 
         $validated = $request->validate([
             'usuario' => ['required', 'integer', 'exists:users,id'],

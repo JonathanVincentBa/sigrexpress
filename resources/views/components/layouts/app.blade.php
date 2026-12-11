@@ -867,6 +867,9 @@
                         <span class="nav-bullet"></span>
                         <span>Guías / Cabecera</span>
                     </a>
+                @endcan
+
+                @can('cajas.ver')
                     <a class="nav-item {{ request()->routeIs('resources.caja.*') ? 'active' : '' }}"
                         href="{{ $routeHref('resources.caja.index') }}" wire:navigate>
                         <span class="nav-bullet"></span>

@@ -3,12 +3,16 @@
         <div class="panel-toolbar">
             <div class="flex flex-wrap items-center gap-3">
                 <h2 class="m-0">Listado de Guías</h2>
-                <button type="button" wire:click="cambiarVista('crear')" class="button primary">
-                    Crear Caja
-                </button>
-                <button type="button" wire:click="cambiarVista('revision')" class="button secondary">
-                    Revisión Cajas
-                </button>
+                @can('cajas.cerrar')
+                    <button type="button" wire:click="cambiarVista('crear')" class="button primary">
+                        Crear Caja
+                    </button>
+                @endcan
+                @can('cajas.gestionar')
+                    <button type="button" wire:click="cambiarVista('revision')" class="button secondary">
+                        Revisión Cajas
+                    </button>
+                @endcan
             </div>
 
             <div class="search-box">
@@ -54,12 +58,16 @@
                             </td>
                             <td class="whitespace-nowrap">
                                 <div class="row-actions">
-                                    <button type="button" wire:click="abrirEdicion({{ $guia->id_cabecera }})" class="text-button">
-                                        Editar
-                                    </button>
-                                    <button type="button" wire:click="solicitarPago({{ $guia->id_cabecera }})" class="text-button danger">
-                                        Pagar
-                                    </button>
+                                    @can('cajas.gestionar')
+                                        <button type="button" wire:click="abrirEdicion({{ $guia->id_cabecera }})" class="text-button">
+                                            Editar
+                                        </button>
+                                    @endcan
+                                    @can('cajas.cerrar')
+                                        <button type="button" wire:click="solicitarPago({{ $guia->id_cabecera }})" class="text-button danger">
+                                            Pagar
+                                        </button>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>
@@ -115,7 +123,7 @@
 
                             <div class="field">
                                 <label for="edit_recargo">Recargo</label>
-                                <input id="edit_recargo" type="number" step="0.001" wire:model.live.debounce.200ms="edit_recargo" wire:change="recalcularTotalesEdicion" class="control tabular-nums">
+                                <input id="edit_recargo" type="number" step="0.01" wire:model="edit_recargo" wire:change="recalcularTotalesEdicion" class="control tabular-nums">
                                 @error('edit_recargo') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
 
@@ -229,13 +237,13 @@
                                     @foreach ($editDetalles as $idx => $det)
                                         <tr wire:key="caja-det-{{ $det['id_detalle'] }}">
                                             <td class="text-center">
-                                                <input type="number" wire:model.live.debounce.200ms="editDetalles.{{ $idx }}.cantidad" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-24 text-center">
+                                                <input type="number" wire:model="editDetalles.{{ $idx }}.cantidad" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-24 text-center">
                                             </td>
                                             <td>
                                                 <input type="text" wire:model="editDetalles.{{ $idx }}.descripcion" class="control" readonly>
                                             </td>
                                             <td class="text-right">
-                                                <input type="number" step="0.01" wire:model.live.debounce.200ms="editDetalles.{{ $idx }}.v_unitario" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-28 text-right ml-auto">
+                                                <input type="number" step="0.01" wire:model="editDetalles.{{ $idx }}.v_unitario" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-28 text-right ml-auto">
                                             </td>
                                             <td class="text-right font-semibold tabular-nums">
                                                 ${{ number_format((float) ($det['v_parcial'] ?? 0), 2) }}
@@ -253,7 +261,7 @@
                                         <td colspan="2"></td>
                                         <td class="text-right font-bold">Prima</td>
                                         <td class="text-right">
-                                            <input type="number" step="0.01" wire:model.live.debounce.200ms="edit_prima" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-28 text-right ml-auto">
+                                            <input type="number" step="0.01" wire:model="edit_prima" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-28 text-right ml-auto">
                                         </td>
                                     </tr>
                                     <tr>
@@ -315,7 +323,7 @@
                             </div>
                             <div class="field">
                                 <label for="caja_fecha_dia">Fecha</label>
-                                <input id="caja_fecha_dia" type="date" name="fecha" wire:model.live="fechaCaja" class="control tabular-nums">
+                                <input id="caja_fecha_dia" type="date" name="fecha" wire:model.live="fechaCaja" max="{{ now('America/Guayaquil')->toDateString() }}" class="control tabular-nums">
                             </div>
                         </div>
 

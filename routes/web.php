@@ -60,10 +60,16 @@ Route::middleware('auth')->group(function () {
         Route::livewire('resources/estados-guia', GuiaEstadoManager::class)->name('resources.guia-estado.index');
         Route::livewire('resources/manifiestos', ManifiestoManager::class)->name('resources.manifiesto.index');
         Route::get('manifiestos/{manifest}/pdf', ManifestPdfController::class)->name('manifiests.pdf');
+    });
 
+    Route::middleware('can:cajas.ver')->group(function () {
         Route::livewire('resources/caja', CajaManager::class)->name('resources.caja.index');
-        Route::get('caja/reportes/usuario', [CajaReportController::class, 'usuarioPdf'])->name('caja.reportes.usuario');
-        Route::get('caja/reportes/admin', [CajaReportController::class, 'adminPdf'])->name('caja.reportes.admin');
+        Route::get('caja/reportes/usuario', [CajaReportController::class, 'usuarioPdf'])
+            ->middleware('can:cajas.cerrar')
+            ->name('caja.reportes.usuario');
+        Route::get('caja/reportes/admin', [CajaReportController::class, 'adminPdf'])
+            ->middleware('can:cajas.gestionar')
+            ->name('caja.reportes.admin');
     });
 
     Route::middleware('can:clientes.ver')->group(function () {
@@ -101,4 +107,4 @@ Route::middleware('auth')->group(function () {
     });
 });
 
-require __DIR__ . '/settings.php';
+require __DIR__.'/settings.php';
