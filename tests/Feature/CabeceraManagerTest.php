@@ -90,6 +90,7 @@ it('sets the guide payment status from the selected payment method', function (s
 
     expect($guide->estatus_cobro)->toBe($expectedStatus);
 })->with([
+    'configured paid cash payment is immediately cancelled' => ['PAGADO/EFECTIVO', 'Cancelado'],
     'cash payment is immediately cancelled' => ['PAGO EFECTIVO', 'Cancelado'],
     'legacy cash payment is immediately cancelled' => ['Efectivo', 'Cancelado'],
     'other payment methods remain pending' => ['TRANSFERENCIA', 'Pendiente'],

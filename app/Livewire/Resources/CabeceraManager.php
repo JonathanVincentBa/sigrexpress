@@ -282,10 +282,9 @@ class CabeceraManager extends Component
             $guideData['flete'] = $calculatedFlete;
             $guideData['recargo'] = round($recargo, 2);
             $guideData['prima'] = round($prima, 2);
-            $guideData['estatus_cobro'] = in_array(
+            $guideData['estatus_cobro'] = str_contains(
                 mb_strtoupper(trim($paymentMethod->descripcion)),
-                ['EFECTIVO', 'PAGO EFECTIVO'],
-                true,
+                'EFECTIVO',
             )
                 ? 'Cancelado'
                 : 'Pendiente';
