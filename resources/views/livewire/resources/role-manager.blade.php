@@ -64,7 +64,7 @@
                             </div>
                             <div class="field">
                                 <label for="role-guard">Guard *</label>
-                                <x-searchable-select wire:model="guard_name" id="role-guard" class="control" @disabled($isViewing)>
+                                <x-searchable-select wire:model="guard_name" id="role-guard" class="control" :disabled="$isViewing">
                                     <option value="web">web</option>
                                 </x-searchable-select>
                                 @error('guard_name') <span class="field-error">{{ $message }}</span> @enderror

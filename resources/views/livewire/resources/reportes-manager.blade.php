@@ -258,12 +258,6 @@
             margin-top: 2px;
         }
 
-        .rm-search-hint {
-            font-size: 11.5px;
-            color: #1d4ed8;
-            font-weight: 500;
-        }
-
         .rm-cat-tabs {
             display: flex;
             flex-wrap: wrap;
@@ -487,19 +481,6 @@
             'mensualizados' => 'Mensualizados',
             'varios' => 'Varios',
         ];
-
-        $listaClientes = collect($filteredClientes ?? [])
-            ->map(function ($c) {
-                if (is_array($c)) {
-                    return (string) ($c['nom_remitente'] ?? ($c['nombre'] ?? ($c['name'] ?? '')));
-                }
-                if (is_object($c)) {
-                    return (string) ($c->nom_remitente ?? ($c->nombre ?? ($c->name ?? '')));
-                }
-                return (string) $c;
-            })
-            ->filter(fn($n) => $n !== '')
-            ->values();
 
         $listaSucursales = collect($sucursales ?? [])
             ->map(function ($s) {
@@ -769,39 +750,21 @@
                     </div>
                 @else
                     <div class="rm-field">
-                        <div class="rm-row-between">
-                            <label for="customerSearch">Buscar cliente / remitente *</label>
-                            @if (trim($customerSearch ?? '') !== '')
-                                <button type="button" wire:click="$set('customerSearch', '')" class="rm-link-clear">
-                                    Limpiar búsqueda
-                                </button>
-                            @endif
+                        <label for="nom_remitente">Cliente *</label>
+                        <div wire:ignore wire:key="report-customer-select-{{ $tipo_reporte }}">
+                            <x-searchable-select
+                                name="nom_remitente"
+                                id="nom_remitente"
+                                class="control"
+                                data-placeholder="Cliente"
+                                data-ajax-url="{{ route('reports.clientes.buscar') }}"
+                                data-livewire-action="selectCliente"
+                                aria-label="Cliente"
+                                required
+                            >
+                                <option value="">Cliente</option>
+                            </x-searchable-select>
                         </div>
-
-                        <input wire:model.live.debounce.250ms="customerSearch" id="customerSearch" type="search"
-                            class="control" placeholder="Escribe para buscar cliente o remitente..."
-                            autocomplete="off">
-
-                        <span wire:loading wire:target="customerSearch" class="rm-search-hint">
-                            Buscando coincidencias...
-                        </span>
-
-                        @if ($listaClientes->isNotEmpty())
-                            <div class="rm-city-list" wire:loading.remove wire:target="customerSearch">
-                                @foreach ($listaClientes as $clientName)
-                                    <button type="button" wire:key="cli-{{ md5($clientName) }}"
-                                        wire:click="selectCliente(@js($clientName))" class="rm-city-btn">
-                                        <span>{{ $clientName }}</span>
-                                        <span style="font-size: 11px; color: #1d4ed8;">Seleccionar</span>
-                                    </button>
-                                @endforeach
-                            </div>
-                        @elseif (mb_strlen(trim($customerSearch ?? '')) >= 1)
-                            <span wire:loading.remove wire:target="customerSearch" class="rm-field-error">
-                                Sin coincidencias para "{{ $customerSearch }}".
-                            </span>
-                        @endif
-
                         @error('nom_remitente')
                             <span class="rm-field-error">{{ $message }}</span>
                         @enderror

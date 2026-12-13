@@ -109,7 +109,7 @@
                                 <div class="field {{ ($field['wide'] ?? false) ? 'field-wide' : '' }}">
                                     <label for="catalog-{{ $name }}">{{ $field['label'] }}{{ collect(\Illuminate\Support\Arr::wrap($field['rules']))->contains(fn ($rule) => is_string($rule) && str_starts_with($rule, 'required')) ? ' *' : '' }}</label>
                                     @if ($field['type'] === 'select')
-                                        <x-searchable-select wire:model="formData.{{ $name }}" id="catalog-{{ $name }}" class="control" @disabled($isViewing)>
+                                        <x-searchable-select wire:model="formData.{{ $name }}" id="catalog-{{ $name }}" class="control" :disabled="$isViewing">
                                             <option value="">Selecciona una opción</option>
                                             @foreach ($field['options'] ?? [] as $value => $label)
                                                 <option value="{{ $value }}">{{ $label }}</option>

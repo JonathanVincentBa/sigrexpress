@@ -94,3 +94,24 @@ it('sets the guide payment status from the selected payment method', function (s
     'legacy cash payment is immediately cancelled' => ['Efectivo', 'Cancelado'],
     'other payment methods remain pending' => ['TRANSFERENCIA', 'Pendiente'],
 ]);
+
+it('renders each guide form section and its primary fields only once', function () {
+    $this->actingAs(User::factory()->create());
+
+    $component = Livewire::test(CabeceraManager::class)->call('create');
+    $html = $component->html();
+
+    foreach ([
+        '1. INFORMACIÓN GENERAL DE LA GUÍA',
+        '2. CLIENTE / REMITENTE',
+        '3. DESTINATARIO',
+        '4. LÍNEAS DE DETALLE Y COSTOS',
+        '5. REFERENCIAS Y NOTAS ADICIONALES',
+    ] as $heading) {
+        expect(substr_count($html, $heading))->toBe(1);
+    }
+
+    expect(substr_count($html, 'id="guide-number"'))->toBe(1)
+        ->and(substr_count($html, 'id="guide-transport-number"'))->toBe(1)
+        ->and(substr_count($html, 'id="guide-client-search"'))->toBe(1);
+});

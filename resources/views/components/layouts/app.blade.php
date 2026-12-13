@@ -1052,12 +1052,6 @@
                 });
             });
 
-            // Reinicializar selectpicker tras navegación con wire:navigate si Bootstrap Select está presente
-            document.addEventListener('livewire:navigated', () => {
-                if (window.jQuery && typeof window.jQuery.fn.selectpicker === 'function') {
-                    window.jQuery('.selectpicker').selectpicker('refresh');
-                }
-            });
         </script>
 
         @stack('scripts')

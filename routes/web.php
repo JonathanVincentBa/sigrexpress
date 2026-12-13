@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\CajaReportController;
+use App\Http\Controllers\GuideCustomerSearchController;
 use App\Http\Controllers\ManifestPdfController;
 use App\Http\Controllers\ReportesController;
 use App\Livewire\DashboardManager;
@@ -56,6 +57,7 @@ Route::middleware('auth')->group(function () {
     // Módulos Operativos (Protegidos por permisos)
     Route::middleware('can:guias.ver')->group(function () {
         Route::livewire('resources/guias', CabeceraManager::class)->name('resources.cabecera.index');
+        Route::get('resources/guias/clientes/buscar', GuideCustomerSearchController::class)->name('resources.guias.clientes.buscar');
         Route::livewire('resources/detalles', DetalleManager::class)->name('resources.detalle.index');
         Route::livewire('resources/estados-guia', GuiaEstadoManager::class)->name('resources.guia-estado.index');
         Route::livewire('resources/manifiestos', ManifiestoManager::class)->name('resources.manifiesto.index');
@@ -80,6 +82,7 @@ Route::middleware('auth')->group(function () {
         Route::prefix('reportes')->group(function () {
             Route::livewire('/', ReportesManager::class)->name('reports.index');
             Route::get('/controlador', [ReportesController::class, 'index'])->name('reports.controller');
+            Route::get('/clientes/buscar', [ReportesController::class, 'buscarClientes'])->name('reports.clientes.buscar');
             Route::post('/generar', [ReportesController::class, 'generar'])->name('reports.generar');
             Route::get('/cierre-usuario', [ReportesController::class, 'cierreCajaUsuario'])->name('reports.cierre.usuario');
 

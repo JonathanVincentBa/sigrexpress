@@ -1,223 +1,213 @@
-const normalizeSearchText = (value) => value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('es');
+import jQuery from 'jquery';
+import select2 from 'select2';
 
-let searchableSelectId = 0;
+window.$ = window.jQuery = jQuery;
+select2(window, jQuery);
 
-const initializeSearchableSelect = (wrapper) => {
-    const searchInput = wrapper.querySelector('[data-searchable-select-input]');
-    const select = wrapper.querySelector('[data-searchable-select-control]');
-    const trigger = wrapper.querySelector('[data-searchable-select-trigger]');
-    const selectedValue = wrapper.querySelector('[data-searchable-select-value]');
-    const menu = wrapper.querySelector('[data-searchable-select-menu]');
-    const optionsList = wrapper.querySelector('[data-searchable-select-options]');
-    const emptyMessage = wrapper.querySelector('.searchable-select-empty');
+const getSelectElements = (root) => {
+    if (root instanceof HTMLSelectElement) {
+        return [root];
+    }
 
-    if (!searchInput || !select || !trigger || !selectedValue || !menu || !optionsList || !emptyMessage) {
+    return Array.from(root.querySelectorAll?.('select') ?? []);
+};
+
+const callLivewireAction = (element, action, ...args) => {
+    const componentElement = element.closest('[wire\\:id]');
+    const componentId = componentElement?.getAttribute('wire:id');
+    const component = componentId ? window.Livewire?.find(componentId) : null;
+
+    if (!component) {
+        console.error(`Cannot call Livewire action "${action}": component was not found.`);
+
         return;
     }
 
-    if (!optionsList.id) {
-        optionsList.id = `${select.id || 'searchable-select'}-options-${++searchableSelectId}`;
-        trigger.setAttribute('aria-controls', optionsList.id);
-    }
-
-    const refreshOptions = () => {
-        const selectedOption = select.selectedOptions[0];
-        selectedValue.textContent = selectedOption?.textContent?.trim() || 'Selecciona una opción';
-        optionsList.replaceChildren();
-
-        const query = normalizeSearchText(searchInput.value.trim());
-
-        Array.from(select.options).forEach((option) => {
-            if (query && !normalizeSearchText(option.textContent ?? '').includes(query)) {
-                return;
-            }
-
-            const optionButton = document.createElement('button');
-
-            optionButton.type = 'button';
-            optionButton.className = 'searchable-select-option';
-            optionButton.setAttribute('role', 'option');
-            optionButton.setAttribute('aria-selected', option.selected ? 'true' : 'false');
-            optionButton.dataset.value = option.value;
-            optionButton.textContent = option.textContent?.trim() ?? '';
-            optionButton.disabled = option.disabled;
-
-            optionsList.append(optionButton);
-        });
-
-        emptyMessage.hidden = optionsList.childElementCount > 0;
-        emptyMessage.textContent = `No se encontraron opciones para "${searchInput.value.trim()}".`;
-    };
-
-    const openMenu = (currentWrapper) => {
-        const currentMenu = currentWrapper.querySelector('[data-searchable-select-menu]');
-        const currentTrigger = currentWrapper.querySelector('[data-searchable-select-trigger]');
-        const currentSearch = currentWrapper.querySelector('[data-searchable-select-input]');
-
-        currentWrapper.dataset.open = 'true';
-        currentMenu.hidden = false;
-        currentTrigger.setAttribute('aria-expanded', 'true');
-        currentSearch.value = '';
-        initializeSearchableSelect(currentWrapper);
-        currentSearch.focus();
-    };
-
-    const closeMenu = (currentWrapper, restoreFocus = false) => {
-        const currentMenu = currentWrapper.querySelector('[data-searchable-select-menu]');
-        const currentTrigger = currentWrapper.querySelector('[data-searchable-select-trigger]');
-        const currentSearch = currentWrapper.querySelector('[data-searchable-select-input]');
-
-        delete currentWrapper.dataset.open;
-        currentMenu.hidden = true;
-        currentTrigger.setAttribute('aria-expanded', 'false');
-        currentSearch.value = '';
-        initializeSearchableSelect(currentWrapper);
-
-        if (restoreFocus) {
-            currentTrigger.focus();
-        }
-    };
-
-    const focusOption = (currentWrapper, direction) => {
-        const optionButtons = Array.from(currentWrapper.querySelectorAll('.searchable-select-option:not(:disabled)'));
-        const target = direction === 'first' ? optionButtons[0] : optionButtons.at(-1);
-        target?.focus();
-    };
-
-    wrapper.classList.add('is-enhanced');
-    trigger.hidden = false;
-    trigger.disabled = select.disabled;
-    searchInput.disabled = select.disabled;
-
-    if (wrapper.dataset.searchableSelectInitialized !== 'true') {
-        wrapper.dataset.searchableSelectInitialized = 'true';
-        wrapper.addEventListener('click', (event) => {
-            if (!(event.target instanceof Element)) {
-                return;
-            }
-
-            const optionButton = event.target.closest('.searchable-select-option');
-
-            if (optionButton && wrapper.contains(optionButton)) {
-                const currentSelect = wrapper.querySelector('[data-searchable-select-control]');
-                currentSelect.value = optionButton.dataset.value;
-                currentSelect.dispatchEvent(new Event('input', { bubbles: true }));
-                currentSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                closeMenu(wrapper, true);
-                return;
-            }
-
-            if (event.target.closest('[data-searchable-select-trigger]')) {
-                if (wrapper.dataset.open === 'true') {
-                    closeMenu(wrapper);
-                } else {
-                    openMenu(wrapper);
-                }
-            }
-        });
-        wrapper.addEventListener('input', (event) => {
-            if (event.target.matches('[data-searchable-select-input]')) {
-                initializeSearchableSelect(wrapper);
-            }
-        });
-        wrapper.addEventListener('change', (event) => {
-            if (event.target.matches('[data-searchable-select-control]')) {
-                initializeSearchableSelect(wrapper);
-            }
-        });
-        wrapper.addEventListener('keydown', (event) => {
-            if (event.target.matches('[data-searchable-select-input]')) {
-                if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    focusOption(wrapper, 'first');
-                } else if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    focusOption(wrapper, 'last');
-                } else if (event.key === 'Escape') {
-                    event.preventDefault();
-                    closeMenu(wrapper, true);
-                } else if (event.key === 'Enter') {
-                    event.preventDefault();
-                    wrapper.querySelector('.searchable-select-option:not(:disabled)')?.click();
-                }
-
-                return;
-            }
-
-            const currentOption = event.target.closest('.searchable-select-option');
-
-            if (!currentOption) {
-                return;
-            }
-
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                const optionButtons = Array.from(wrapper.querySelectorAll('.searchable-select-option:not(:disabled)'));
-                const currentIndex = optionButtons.indexOf(currentOption);
-                const nextIndex = currentIndex + (event.key === 'ArrowDown' ? 1 : -1);
-
-                optionButtons[(nextIndex + optionButtons.length) % optionButtons.length]?.focus();
-            } else if (event.key === 'Escape') {
-                event.preventDefault();
-                closeMenu(wrapper, true);
-            }
-        });
-    }
-
-    refreshOptions();
-};
-
-const initializeSearchableSelects = (root = document) => {
-    if (root instanceof Element && root.matches('[data-searchable-select]')) {
-        initializeSearchableSelect(root);
-    }
-
-    root.querySelectorAll?.('[data-searchable-select]').forEach(initializeSearchableSelect);
-};
-
-document.addEventListener('click', (event) => {
-    if (!(event.target instanceof Element)) {
-        return;
-    }
-
-    document.querySelectorAll('[data-searchable-select][data-open="true"]').forEach((wrapper) => {
-        if (!wrapper.contains(event.target)) {
-            const menu = wrapper.querySelector('[data-searchable-select-menu]');
-            const trigger = wrapper.querySelector('[data-searchable-select-trigger]');
-            menu.hidden = true;
-            trigger.setAttribute('aria-expanded', 'false');
-            delete wrapper.dataset.open;
-        }
+    component.$call(action, ...args).catch((error) => {
+        console.error(`Livewire action "${action}" failed.`, error);
     });
-});
+};
 
-document.addEventListener('DOMContentLoaded', () => initializeSearchableSelects());
-document.addEventListener('livewire:navigated', () => initializeSearchableSelects());
+const cleanupSelect2 = (select) => {
+    const $select = jQuery(select);
+
+    $select.off('.select2Livewire');
+
+    if ($select.data('select2')) {
+        $select.select2('destroy');
+
+        return;
+    }
+
+    if ($select.hasClass('select2-hidden-accessible')) {
+        $select
+            .removeClass('select2-hidden-accessible')
+            .removeAttr('aria-hidden')
+            .removeAttr('tabindex')
+            .next('.select2-container')
+            .remove();
+    }
+};
+
+const initializeSelect2 = (select) => {
+    const $select = jQuery(select);
+
+    if ($select.data('select2')) {
+        $select.trigger('change.select2');
+
+        return;
+    }
+
+    if ($select.hasClass('select2-hidden-accessible')) {
+        cleanupSelect2(select);
+    }
+
+    const placeholderOption = select.options[0]?.value === '' ? select.options[0].textContent.trim() : null;
+    const modal = select.closest('.modal, .resource-modal') || select.closest('.resource-modal-backdrop');
+
+    const ajaxUrl = select.dataset.ajaxUrl;
+    const select2Options = {
+        width: '100%',
+        minimumResultsForSearch: 0,
+        allowClear: select.dataset.allowClear === 'true',
+        placeholder: select.dataset.placeholder || placeholderOption || 'Selecciona una opción',
+        dropdownParent: jQuery(modal || document.body),
+        language: {
+            noResults: () => 'No se encontraron resultados',
+            removeAllItems: () => 'Eliminar todos los elementos',
+            removeItem: () => 'Eliminar elemento',
+            search: () => 'Buscar',
+            searching: () => 'Buscando...',
+        },
+    };
+
+    if (ajaxUrl) {
+        select2Options.minimumInputLength = 2;
+        select2Options.ajax = {
+            url: ajaxUrl,
+            dataType: 'json',
+            delay: 250,
+            data: (params) => ({ term: String(params.term || '').trim() }),
+            cache: true,
+        };
+    }
+
+    $select.select2(select2Options);
+
+    let changeQueued = false;
+    $select.on('select2:select.select2Livewire select2:unselect.select2Livewire', () => {
+        const wireModelAttribute = Array.from(select.attributes).find(({ name }) => name.startsWith('wire:model'));
+
+        if (!wireModelAttribute || changeQueued) {
+            return;
+        }
+
+        const modifiers = wireModelAttribute.name.split('.').slice(1);
+        const updateImmediately = modifiers.includes('live') || modifiers.includes('change');
+        const value = select.multiple
+            ? Array.from(select.selectedOptions, ({ value: optionValue }) => optionValue)
+            : select.value;
+
+        changeQueued = true;
+        queueMicrotask(() => {
+            changeQueued = false;
+            const ignoredBoundary = select.closest('[wire\\:ignore]');
+            const componentElement = ignoredBoundary ? select.closest('[wire\\:id]') : null;
+            const componentId = componentElement?.getAttribute('wire:id');
+            const component = componentId ? window.Livewire?.find(componentId) : null;
+
+            if (component) {
+                component.$set(wireModelAttribute.value, value, updateImmediately);
+
+                return;
+            }
+
+            const inlineChangeHandler = select.onchange;
+
+            if (inlineChangeHandler) {
+                select.onchange = null;
+            }
+
+            try {
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            } finally {
+                if (inlineChangeHandler) {
+                    select.onchange = inlineChangeHandler;
+                }
+            }
+        });
+    });
+
+    if (select.dataset.livewireAction) {
+        $select.on('select2:select.select2Livewire', (event) => {
+            const selectedId = event.params?.data?.id;
+
+            if (selectedId === undefined || selectedId === null) {
+                console.error('Select2 returned a selection without an ID.');
+
+                return;
+            }
+
+            select.dataset.searchTerm = '';
+            callLivewireAction(select, select.dataset.livewireAction, selectedId);
+        });
+    }
+
+    if (select.dataset.livewireClearAction) {
+        $select.on('select2:clear.select2Livewire', () => {
+            select.dataset.searchTerm = '';
+            callLivewireAction(select, select.dataset.livewireClearAction);
+        });
+    }
+};
+
+const initializeSelect2s = (root = document) => {
+    getSelectElements(root).forEach(initializeSelect2);
+};
+
+const refreshSelect2s = (root = document) => {
+    getSelectElements(root).forEach((select) => {
+        cleanupSelect2(select);
+        initializeSelect2(select);
+    });
+};
+
+const destroySelect2s = (root) => {
+    getSelectElements(root)
+        .filter((select) => jQuery(select).data('select2') || jQuery(select).hasClass('select2-hidden-accessible'))
+        .forEach(cleanupSelect2);
+};
 
 const registerLivewireHooks = () => {
     if (!window.Livewire) {
         return;
     }
 
-    window.Livewire.hook('morph.added', ({ el }) => initializeSearchableSelects(el));
-    window.Livewire.hook('morph.updated', ({ el }) => {
-        if (el instanceof Element) {
-            const wrapper = el.closest('[data-searchable-select]');
+    window.Livewire.hook('morph.added', ({ el }) => initializeSelect2s(el));
+    window.Livewire.hook('morph.removing', ({ el }) => destroySelect2s(el));
+    window.Livewire.hook('morphed', ({ el }) => {
+        refreshSelect2s(el);
 
-            if (wrapper) {
-                initializeSearchableSelect(wrapper);
-            } else {
-                initializeSearchableSelects(el);
-            }
+        if (el.querySelector?.('[data-guide-calculations]')) {
+            el.dispatchEvent(new CustomEvent('guide-calculations-refresh', { bubbles: true }));
+        }
+    });
+    window.Livewire.hook('partial.morphed', ({ startNode, endNode }) => {
+        for (let node = startNode.nextSibling; node && node !== endNode; node = node.nextSibling) {
+            refreshSelect2s(node);
         }
     });
 };
+
+document.addEventListener('DOMContentLoaded', () => initializeSelect2s());
+document.addEventListener('livewire:navigated', () => refreshSelect2s());
 
 if (window.Livewire) {
     registerLivewireHooks();
 } else {
     document.addEventListener('livewire:init', registerLivewireHooks, { once: true });
 }
+
+jQuery(document).on('shown.bs.modal.select2Init', '.modal, .resource-modal-backdrop', function () {
+    initializeSelect2s(this);
+});

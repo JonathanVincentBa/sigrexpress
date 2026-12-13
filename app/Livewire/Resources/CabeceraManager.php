@@ -13,7 +13,6 @@ use App\Models\MotivoTraslado;
 use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -68,9 +67,15 @@ class CabeceraManager extends Component
 
     public function updatedClientSearch(): void
     {
-        if ($this->clientSearch !== '') {
-            $this->formData['id_persona'] = '';
+        if (empty($this->formData['id_persona'])) {
+            return;
         }
+
+        $this->formData['id_persona'] = '';
+        $this->formData['nom_remitente'] = '';
+        $this->formData['dni_remitente'] = '';
+        $this->formData['direccion_remitente'] = '';
+        $this->formData['fono_remitente'] = '';
     }
 
     public function create(): void
@@ -134,6 +139,7 @@ class CabeceraManager extends Component
     {
         $person = Persona::query()
             ->where('tipo_persona', 'C')
+            ->where('estado', '1')
             ->findOrFail($id);
         $this->formData['id_persona'] = $person->id_persona;
         $this->clientSearch = "{$person->nombre} · {$person->num_dni}";
@@ -143,15 +149,21 @@ class CabeceraManager extends Component
         $this->formData['fono_remitente'] = $person->telefono;
     }
 
-    public function openQuickCustomerModal(): void
+    public function clearClient(): void
     {
-        if (trim($this->clientSearch) === '') {
-            $this->alertWarning('Falta el dato de búsqueda', 'Escribe un nombre o identificación para iniciar el registro rápido.');
+        $this->formData['id_persona'] = '';
+        $this->formData['nom_remitente'] = '';
+        $this->formData['dni_remitente'] = '';
+        $this->formData['direccion_remitente'] = '';
+        $this->formData['fono_remitente'] = '';
+        $this->clientSearch = '';
+    }
 
-            return;
-        }
-
-        $search = trim($this->clientSearch);
+    public function openQuickCustomerModal(?string $search = null): void
+    {
+        $search = trim($search ?? $this->clientSearch);
+        $this->clearClient();
+        $this->clientSearch = $search;
         $isIdentification = preg_match('/^\d+$/', $search) === 1;
         $this->quickCustomer = [
             'id_empresa' => (string) (Empresa::query()->where('estado', '1')->value('id_empresa') ?? ''),
@@ -382,8 +394,31 @@ class CabeceraManager extends Component
     public function render()
     {
         $search = trim($this->search);
+        $clientSearchTerm = trim($this->clientSearch);
+        $shouldSearchClients = $this->showModal
+            && ! $this->isViewing
+            && ! $this->showQuickCustomerModal
+            && empty($this->formData['id_persona'])
+            && mb_strlen($clientSearchTerm) >= 2;
+        $clientResults = collect();
+
+        if ($shouldSearchClients) {
+            $clientResults = Persona::query()
+                ->select(['id_persona', 'nombre', 'num_dni'])
+                ->where('tipo_persona', 'C')
+                ->where('estado', '1')
+                ->where(function ($query) use ($clientSearchTerm): void {
+                    $query->where('nombre', 'like', "%{$clientSearchTerm}%")
+                        ->orWhere('num_dni', 'like', "%{$clientSearchTerm}%");
+                })
+                ->orderBy('nombre')
+                ->limit(20)
+                ->get();
+        }
 
         return view('livewire.resources.cabecera-manager', [
+            'clientResults' => $clientResults,
+            'showNoClientResults' => $shouldSearchClients && $clientResults->isEmpty(),
             'guides' => Cabecera::query()
                 ->with(['persona', 'sucursal.ciudad'])
                 ->when($search !== '', function ($query) use ($search): void {
@@ -406,7 +441,6 @@ class CabeceraManager extends Component
             'motivos' => MotivoTraslado::query()->orderBy('descripcion')->get(),
             'formasPago' => FormasPago::query()->orderBy('descripcion')->get(),
             'ciudades' => Ciudad::query()->orderBy('descripcion')->get(),
-            'clientes' => $this->clientSearchResults(),
             'empresas' => $this->showQuickCustomerModal
                 ? Empresa::query()->where('estado', '1')->orderBy('razon_social')->get()
                 : collect(),
@@ -506,54 +540,5 @@ class CabeceraManager extends Component
         if ($this->detalles === []) {
             $this->detalles = [$this->emptyDetail()];
         }
-    }
-
-    /**
-     * @return Collection<int, Persona>
-     */
-    private function clientSearchResults(): Collection
-    {
-        $search = trim($this->clientSearch);
-
-        if (
-            ! $this->showModal
-            || $this->isViewing
-            || $this->showQuickCustomerModal
-            || ! empty($this->formData['id_persona'])
-            || mb_strlen($search) < 2
-        ) {
-            return new Collection;
-        }
-
-        $supportsFullText = in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
-        $searchByDni = $supportsFullText && ctype_digit($search);
-
-        $query = Persona::query()
-            ->select(['id_persona', 'nombre', 'tipo_dni', 'num_dni'])
-            ->where('tipo_persona', 'C')
-            ->where('estado', '1');
-
-        if (! $supportsFullText) {
-            $query->where(function ($query) use ($search): void {
-                $query->where('nombre', 'like', "%{$search}%")
-                    ->orWhere('num_dni', 'like', "%{$search}%");
-            });
-        } elseif ($searchByDni) {
-            $query->where('num_dni', 'like', "{$search}%");
-        } else {
-            $searchTerms = preg_split('/[^\p{L}\p{N}]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-            $fullTextSearch = collect($searchTerms)
-                ->filter(fn (string $term): bool => mb_strlen($term) >= 3)
-                ->map(fn (string $term): string => "+{$term}*")
-                ->implode(' ');
-
-            if ($fullTextSearch === '') {
-                $query->where('nombre', 'like', "{$search}%");
-            } else {
-                $query->whereFullText('nombre', $fullTextSearch, ['mode' => 'boolean']);
-            }
-        }
-
-        return $query->orderBy($searchByDni ? 'num_dni' : 'nombre')->limit(8)->get();
     }
 }

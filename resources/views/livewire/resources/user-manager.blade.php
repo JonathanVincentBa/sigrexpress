@@ -1,4 +1,4 @@
-<div>
+<div class="user-manager">
     <div class="page-heading">
         <div>
             <p class="eyebrow">Seguridad</p>
@@ -9,29 +9,44 @@
     </div>
 
     <div class="panel">
-        <div class="panel-toolbar">
-            <div class="search-box">
-                <input wire:model.live.debounce.300ms="search" type="search" class="control" placeholder="Buscar por nombre, correo o identificación..." aria-label="Buscar usuarios">
+        <div class="panel-toolbar user-list-toolbar">
+            <div class="user-filter-grid">
+                <div class="search-box">
+                    <input
+                        wire:model.live.debounce.300ms="search"
+                        type="search"
+                        class="control"
+                        placeholder="Buscar..."
+                        title="Buscar por nombre, correo o identificación"
+                        aria-label="Buscar por nombre, correo o identificación"
+                    >
+                </div>
+                <div wire:ignore wire:key="user-status-filter" class="user-filter-select">
+                    <x-searchable-select wire:model.live="statusFilter" class="control" data-placeholder="Estado" aria-label="Filtrar usuarios por estado">
+                        <option value="">Todos los estados</option>
+                        <option value="1">Activos</option>
+                        <option value="0">Inactivos</option>
+                    </x-searchable-select>
+                </div>
+                <div wire:ignore wire:key="user-role-filter" class="user-filter-select">
+                    <x-searchable-select wire:model.live="roleFilter" class="control" data-placeholder="Rol" aria-label="Filtrar usuarios por rol">
+                        <option value="">Todos los roles</option>
+                        @foreach ($availableRoles as $role)
+                            <option wire:key="user-role-filter-option-{{ $role->id }}" value="{{ $role->id }}">{{ $role->name }}</option>
+                        @endforeach
+                    </x-searchable-select>
+                </div>
+                <div wire:ignore wire:key="user-branch-filter" class="user-filter-select">
+                    <x-searchable-select wire:model.live="branchFilter" class="control" data-placeholder="Sucursal" aria-label="Filtrar usuarios por sucursal">
+                        <option value="">Todas las sucursales</option>
+                        @foreach ($availableSucursales as $sucursal)
+                            <option wire:key="user-branch-filter-option-{{ $sucursal->id_sucursal }}" value="{{ $sucursal->id_sucursal }}">{{ $sucursal->nombre }}</option>
+                        @endforeach
+                    </x-searchable-select>
+                </div>
             </div>
-            <div class="heading-actions">
-                <x-searchable-select wire:model.live="statusFilter" class="control" aria-label="Filtrar usuarios por estado">
-                    <option value="">Todos los estados</option>
-                    <option value="1">Activos</option>
-                    <option value="0">Inactivos</option>
-                </x-searchable-select>
-                <x-searchable-select wire:model.live="roleFilter" class="control" aria-label="Filtrar usuarios por rol">
-                    <option value="">Todos los roles</option>
-                    @foreach ($availableRoles as $role)
-                        <option value="{{ $role->id }}">{{ $role->name }}</option>
-                    @endforeach
-                </x-searchable-select>
-                <x-searchable-select wire:model.live="branchFilter" class="control" aria-label="Filtrar usuarios por sucursal">
-                    <option value="">Todas las sucursales</option>
-                    @foreach ($availableSucursales as $sucursal)
-                        <option value="{{ $sucursal->id_sucursal }}">{{ $sucursal->nombre }}</option>
-                    @endforeach
-                </x-searchable-select>
-                <span>Total: <strong>{{ $users->total() }}</strong></span>
+            <div wire:key="user-results-summary" class="user-filter-summary" aria-live="polite">
+                Total: <strong>{{ $users->total() }}</strong>
             </div>
         </div>
 
@@ -75,7 +90,7 @@
     </div>
 
     @if ($showModal)
-        <div class="resource-modal-backdrop">
+        <div class="resource-modal-backdrop" wire:key="user-form-modal">
             <section class="resource-modal" role="dialog" aria-modal="true" aria-labelledby="user-modal-title">
                 <header class="resource-modal-header">
                     <div>
@@ -142,20 +157,24 @@
                             </div>
                             <div class="field">
                                 <label for="user-state">Estado *</label>
-                                <x-searchable-select wire:model="estado" id="user-state" class="control" @disabled($isViewing)>
-                                    <option value="1">Activo</option>
-                                    <option value="0">Inactivo</option>
-                                </x-searchable-select>
+                                <div wire:ignore wire:key="user-state-select">
+                                    <x-searchable-select wire:model="estado" id="user-state" class="control" data-placeholder="Estado" :disabled="$isViewing">
+                                        <option value="1">Activo</option>
+                                        <option value="0">Inactivo</option>
+                                    </x-searchable-select>
+                                </div>
                                 @error('estado') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             <div class="field field-wide">
                                 <label for="user-branch">Sucursal asignada</label>
-                                <x-searchable-select wire:model="id_sucursal" id="user-branch" class="control" @disabled($isViewing)>
-                                    <option value="">Seleccione una sucursal</option>
-                                    @foreach ($availableSucursales as $sucursal)
-                                        <option value="{{ $sucursal->id_sucursal }}">{{ $sucursal->nombre }}</option>
-                                    @endforeach
-                                </x-searchable-select>
+                                <div wire:ignore wire:key="user-branch-select">
+                                    <x-searchable-select wire:model="id_sucursal" id="user-branch" class="control" data-placeholder="Sucursal" :disabled="$isViewing">
+                                        <option value="">Seleccione una sucursal</option>
+                                        @foreach ($availableSucursales as $sucursal)
+                                            <option wire:key="user-branch-option-{{ $sucursal->id_sucursal }}" value="{{ $sucursal->id_sucursal }}">{{ $sucursal->nombre }}</option>
+                                        @endforeach
+                                    </x-searchable-select>
+                                </div>
                                 @error('id_sucursal') <span class="field-error">{{ $message }}</span> @enderror
                             </div>
                             @unless ($isViewing)
@@ -173,7 +192,7 @@
                                 <label>Roles</label>
                                 <div class="form-grid">
                                     @forelse ($availableRoles as $role)
-                                        <label class="inline-flex items-center gap-2">
+                                        <label wire:key="user-role-option-{{ $role->id }}" class="inline-flex items-center gap-2">
                                             <input type="checkbox" wire:model="roles" value="{{ $role->id }}" @disabled($isViewing)>
                                             <span>{{ $role->name }}</span>
                                         </label>
@@ -197,7 +216,7 @@
     @endif
 
     @if ($showDeleteModal)
-        <div class="resource-modal-backdrop">
+        <div class="resource-modal-backdrop" wire:key="user-delete-modal">
             <section class="resource-modal" role="alertdialog" aria-modal="true" style="max-width:480px;">
                 <header class="resource-modal-header"><div><p class="eyebrow">Confirmar acción</p><h2>Eliminar usuario</h2></div></header>
                 <div class="resource-modal-body"><p>¿Deseas eliminar la cuenta <strong>{{ $deleteLabel }}</strong>?</p></div>

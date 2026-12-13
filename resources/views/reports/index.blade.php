@@ -211,178 +211,6 @@
             padding: 0;
         }
 
-        /* Buscador estilo Select2 ligero en JS/CSS puro */
-        .s2x-box {
-            position: relative;
-        }
-
-        .s2x-trigger {
-            width: 100%;
-            min-height: 38px;
-            padding: 6px 34px 6px 12px;
-            border: 1px solid #d9e0ea;
-            border-radius: 8px;
-            background: #fff;
-            color: #17243b;
-            font-size: 12.5px;
-            text-align: left;
-            cursor: pointer;
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 5px;
-            position: relative;
-            transition: border-color .15s, box-shadow .15s;
-        }
-
-        .s2x-trigger:hover {
-            border-color: #b8c6d8;
-        }
-
-        .s2x-box.is-open .s2x-trigger {
-            border-color: #2671dc;
-            box-shadow: 0 0 0 3px rgb(38 113 220 / 12%);
-        }
-
-        .s2x-placeholder {
-            color: #77849a;
-        }
-
-        .s2x-selected-text {
-            color: #17243b;
-            font-weight: 500;
-        }
-
-        .s2x-arrow {
-            position: absolute;
-            right: 11px;
-            top: 50%;
-            transform: translateY(-50%);
-            font-size: 10px;
-            color: #64748b;
-            pointer-events: none;
-        }
-
-        .s2x-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 2px 8px;
-            border-radius: 6px;
-            background: #eff6ff;
-            border: 1px solid #bfdbfe;
-            color: #1d4ed8;
-            font-size: 11.5px;
-            font-weight: 600;
-        }
-
-        .s2x-chip-x {
-            border: 0;
-            background: transparent;
-            color: #1d4ed8;
-            font-weight: 700;
-            cursor: pointer;
-            padding: 0 1px;
-            line-height: 1;
-        }
-
-        .s2x-dropdown {
-            display: none;
-            position: absolute;
-            left: 0;
-            right: 0;
-            top: calc(100% + 4px);
-            z-index: 90;
-            border: 1px solid #d9e0ea;
-            border-radius: 10px;
-            background: #fff;
-            box-shadow: 0 12px 28px rgb(23 36 59 / 14%);
-            overflow: hidden;
-        }
-
-        .s2x-box.is-open .s2x-dropdown {
-            display: block;
-        }
-
-        .s2x-search-wrap {
-            padding: 8px;
-            border-bottom: 1px solid #edf0f5;
-            background: #f8fafc;
-        }
-
-        .s2x-search {
-            width: 100%;
-            height: 34px;
-            padding: 6px 10px;
-            border: 1px solid #d9e0ea;
-            border-radius: 7px;
-            background: #fff;
-            color: #17243b;
-            font-size: 12px;
-            outline: none;
-        }
-
-        .s2x-search:focus {
-            border-color: #2671dc;
-        }
-
-        .s2x-list {
-            max-height: 220px;
-            overflow-y: auto;
-            padding: 4px;
-        }
-
-        .s2x-group {
-            padding: 6px 10px 3px;
-            font-size: 10px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: .07em;
-            color: #77849a;
-        }
-
-        .s2x-option {
-            width: 100%;
-            border: 0;
-            background: transparent;
-            padding: 7px 10px;
-            border-radius: 6px;
-            text-align: left;
-            font-size: 12px;
-            color: #17243b;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-        }
-
-        .s2x-option:hover {
-            background: #eff6ff;
-            color: #185abc;
-        }
-
-        .s2x-option.is-selected {
-            background: #185abc;
-            color: #fff;
-            font-weight: 600;
-        }
-
-        .s2x-empty {
-            padding: 12px;
-            text-align: center;
-            font-size: 12px;
-            color: #77849a;
-        }
-
-        .s2x-native-hidden {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            opacity: 0;
-            pointer-events: none;
-        }
-
         @media (max-width: 900px) {
             .rep-blocks {
                 grid-template-columns: 1fr;
@@ -472,8 +300,8 @@
                         <div class="form-grid">
                             <div class="field field-wide">
                                 <label for="tipo_reporte">Tipo de reporte <span style="color:#b42318">*</span></label>
-                                <select name="tipo_reporte" id="tipo_reporte" class="s2x-native-hidden"
-                                    data-s2x="single" data-placeholder="-- Selecciona tu reporte --" required>
+                                <select name="tipo_reporte" id="tipo_reporte"
+                                    data-placeholder="-- Selecciona tu reporte --" required>
                                     <option value="">-- Selecciona tu reporte --</option>
                                     <optgroup label="Reportes por Cliente">
                                         <option value="cliente_xfacturar" data-filtro="cliente"
@@ -554,16 +382,17 @@
 
                         <div class="field" id="wrap-cliente" style="display: none;">
                             <label for="nom_remitente">Seleccione un cliente <span style="color:#b42318">*</span></label>
-                            <select name="nom_remitente" id="nom_remitente" class="s2x-native-hidden"
-                                data-s2x="single" data-placeholder="-- Busca y selecciona un cliente --">
-                                <option value="">-- Busca y selecciona un cliente --</option>
+                            <x-searchable-select name="nom_remitente" id="nom_remitente" class="control"
+                                data-placeholder="Cliente" data-ajax-url="{{ route('reports.clientes.buscar') }}"
+                                aria-label="Cliente" required>
+                                <option value="">Cliente</option>
                                 @foreach ($personas as $per)
                                     <option value="{{ $per->nom_remitente }}"
                                         {{ old('nom_remitente') === $per->nom_remitente ? 'selected' : '' }}>
                                         {{ $per->nom_remitente }}
                                     </option>
                                 @endforeach
-                            </select>
+                            </x-searchable-select>
                         </div>
                     </div>
 
@@ -586,13 +415,13 @@
                         <div class="field" id="wrap-origen" style="display: none;">
                             <label for="ciudad_origen">Ciudad / Sucursal de origen <span
                                     style="color:#b42318">*</span></label>
-                            <select name="ciudad_origen" id="ciudad_origen" class="s2x-native-hidden"
-                                data-s2x="single" data-placeholder="-- Busca ciudad de origen --">
+                            <select name="ciudad_origen" id="ciudad_origen"
+                                data-placeholder="-- Busca ciudad de origen --">
                                 <option value="">-- Busca ciudad de origen --</option>
                                 @foreach ($sucursales as $suc)
-                                    <option value="{{ $suc->descripcion }}"
-                                        {{ old('ciudad_origen') === $suc->descripcion ? 'selected' : '' }}>
-                                        {{ $suc->descripcion }}
+                                    <option value="{{ $suc->nombre }}"
+                                        {{ old('ciudad_origen') === $suc->nombre ? 'selected' : '' }}>
+                                        {{ $suc->nombre }}
                                     </option>
                                 @endforeach
                             </select>
@@ -601,8 +430,8 @@
                         <div class="field" id="wrap-destino" style="display: none;">
                             <label for="ciudad_destino">Ciudades de destino (múltiple) <span
                                     style="color:#b42318">*</span></label>
-                            <select name="ciudad_destino[]" id="ciudad_destino" class="s2x-native-hidden"
-                                data-s2x="multiple" data-placeholder="-- Busca y marca ciudades --" multiple>
+                            <select name="ciudad_destino[]" id="ciudad_destino"
+                                data-placeholder="-- Busca y marca ciudades --" multiple>
                                 @foreach ($ciudades as $ciu)
                                     <option value="{{ $ciu->descripcion }}"
                                         {{ in_array((string) $ciu->descripcion, $oldDestinos, true) ? 'selected' : '' }}>
@@ -630,8 +459,7 @@
 
                         <div class="field" id="wrap-usuario" style="display: none;">
                             <label for="id_users">Seleccione un usuario <span style="color:#b42318">*</span></label>
-                            <select name="id_users" id="id_users" class="s2x-native-hidden"
-                                data-s2x="single" data-placeholder="-- Busca un usuario --">
+                            <select name="id_users" id="id_users" data-placeholder="-- Busca un usuario --">
                                 <option value="">-- Busca un usuario --</option>
                                 @foreach ($usuarios as $use)
                                     <option value="{{ $use->id }}"
@@ -651,264 +479,6 @@
 @push('scripts')
     <script>
         (function() {
-            const MAX_RENDER = 60;
-
-            function buildSelect2Like(selectEl) {
-                if (!selectEl || selectEl.dataset.s2xReady === '1') return null;
-                selectEl.dataset.s2xReady = '1';
-
-                const isMultiple = selectEl.dataset.s2x === 'multiple' || selectEl.multiple;
-                const placeholder = selectEl.dataset.placeholder || 'Selecciona una opción';
-
-                const items = [];
-                Array.from(selectEl.children).forEach(child => {
-                    if (child.tagName === 'OPTGROUP') {
-                        items.push({ type: 'group', label: child.label });
-                        Array.from(child.children).forEach(opt => {
-                            items.push({
-                                type: 'option',
-                                value: opt.value,
-                                label: opt.textContent.trim(),
-                                searchText: opt.textContent.trim().toLowerCase(),
-                                filtro: opt.getAttribute('data-filtro') || ''
-                            });
-                        });
-                    } else if (child.tagName === 'OPTION') {
-                        items.push({
-                            type: 'option',
-                            value: child.value,
-                            label: child.textContent.trim(),
-                            searchText: child.textContent.trim().toLowerCase(),
-                            filtro: child.getAttribute('data-filtro') || ''
-                        });
-                    }
-                });
-
-                const box = document.createElement('div');
-                box.className = 's2x-box';
-
-                const trigger = document.createElement('button');
-                trigger.type = 'button';
-                trigger.className = 's2x-trigger';
-                trigger.setAttribute('aria-expanded', 'false');
-
-                const arrow = document.createElement('span');
-                arrow.className = 's2x-arrow';
-                arrow.textContent = '▼';
-                trigger.appendChild(arrow);
-
-                const dropdown = document.createElement('div');
-                dropdown.className = 's2x-dropdown';
-
-                const searchWrap = document.createElement('div');
-                searchWrap.className = 's2x-search-wrap';
-
-                const searchInput = document.createElement('input');
-                searchInput.type = 'search';
-                searchInput.className = 's2x-search';
-                searchInput.placeholder = 'Escribe para buscar...';
-                searchInput.autocomplete = 'off';
-                searchWrap.appendChild(searchInput);
-
-                const list = document.createElement('div');
-                list.className = 's2x-list';
-
-                dropdown.appendChild(searchWrap);
-                dropdown.appendChild(list);
-                box.appendChild(trigger);
-                box.appendChild(dropdown);
-
-                selectEl.parentNode.insertBefore(box, selectEl.nextSibling);
-
-                function getSelectedValues() {
-                    if (isMultiple) {
-                        return Array.from(selectEl.selectedOptions).map(o => o.value);
-                    }
-                    return selectEl.value ? [selectEl.value] : [];
-                }
-
-                function setSingleValue(val) {
-                    selectEl.value = val;
-                    selectEl.dispatchEvent(new Event('change', { bubbles: true }));
-                    renderTrigger();
-                    close();
-                }
-
-                function toggleMultiValue(val) {
-                    const opt = Array.from(selectEl.options).find(o => o.value === val);
-                    if (opt) {
-                        opt.selected = !opt.selected;
-                        selectEl.dispatchEvent(new Event('change', { bubbles: true }));
-                        renderTrigger();
-                        renderList(searchInput.value);
-                    }
-                }
-
-                function renderTrigger() {
-                    const selected = getSelectedValues();
-                    Array.from(trigger.children).forEach(ch => {
-                        if (ch !== arrow) ch.remove();
-                    });
-
-                    if (isMultiple) {
-                        if (!selected.length) {
-                            const ph = document.createElement('span');
-                            ph.className = 's2x-placeholder';
-                            ph.textContent = placeholder;
-                            trigger.insertBefore(ph, arrow);
-                        } else {
-                            selected.forEach(val => {
-                                const found = items.find(it => it.type === 'option' && it.value === val);
-                                const chip = document.createElement('span');
-                                chip.className = 's2x-chip';
-                                chip.textContent = found ? found.label : val;
-
-                                const xBtn = document.createElement('button');
-                                xBtn.type = 'button';
-                                xBtn.className = 's2x-chip-x';
-                                xBtn.textContent = '×';
-                                xBtn.addEventListener('click', function(ev) {
-                                    ev.stopPropagation();
-                                    toggleMultiValue(val);
-                                });
-
-                                chip.appendChild(xBtn);
-                                trigger.insertBefore(chip, arrow);
-                            });
-                        }
-                    } else {
-                        const currentVal = selected[0] || '';
-                        const found = items.find(it => it.type === 'option' && it.value === currentVal && it.value !== '');
-                        const span = document.createElement('span');
-                        if (found) {
-                            span.className = 's2x-selected-text';
-                            span.textContent = found.label;
-                        } else {
-                            span.className = 's2x-placeholder';
-                            span.textContent = placeholder;
-                        }
-                        trigger.insertBefore(span, arrow);
-                    }
-                }
-
-                function renderList(query = '') {
-                    const q = query.trim().toLowerCase();
-                    const selectedSet = new Set(getSelectedValues());
-                    const frag = document.createDocumentFragment();
-                    let count = 0;
-
-                    for (let i = 0; i < items.length; i++) {
-                        const it = items[i];
-                        if (it.type === 'group') {
-                            if (!q) {
-                                const g = document.createElement('div');
-                                g.className = 's2x-group';
-                                g.textContent = it.label;
-                                frag.appendChild(g);
-                            }
-                            continue;
-                        }
-
-                        if (!isMultiple && it.value === '' && q) continue;
-                        if (q && !it.searchText.includes(q)) continue;
-
-                        if (count >= MAX_RENDER) break;
-                        count++;
-
-                        const btn = document.createElement('button');
-                        btn.type = 'button';
-                        const isSel = it.value !== '' && selectedSet.has(it.value);
-                        btn.className = 's2x-option' + (isSel ? ' is-selected' : '');
-                        btn.textContent = it.label;
-
-                        if (isSel && isMultiple) {
-                            const mark = document.createElement('span');
-                            mark.textContent = '✓';
-                            btn.appendChild(mark);
-                        }
-
-                        btn.addEventListener('click', function(ev) {
-                            ev.stopPropagation();
-                            if (isMultiple) {
-                                toggleMultiValue(it.value);
-                            } else {
-                                setSingleValue(it.value);
-                            }
-                        });
-
-                        frag.appendChild(btn);
-                    }
-
-                    if (!count) {
-                        const empty = document.createElement('div');
-                        empty.className = 's2x-empty';
-                        empty.textContent = 'Sin resultados coincidentes';
-                        frag.appendChild(empty);
-                    }
-
-                    list.innerHTML = '';
-                    list.appendChild(frag);
-                }
-
-                function open() {
-                    document.querySelectorAll('.s2x-box.is-open').forEach(other => {
-                        if (other !== box) other.classList.remove('is-open');
-                    });
-                    box.classList.add('is-open');
-                    trigger.setAttribute('aria-expanded', 'true');
-                    searchInput.value = '';
-                    renderList('');
-                    requestAnimationFrame(() => searchInput.focus());
-                }
-
-                function close() {
-                    box.classList.remove('is-open');
-                    trigger.setAttribute('aria-expanded', 'false');
-                }
-
-                trigger.addEventListener('click', function(ev) {
-                    ev.stopPropagation();
-                    if (box.classList.contains('is-open')) {
-                        close();
-                    } else {
-                        open();
-                    }
-                });
-
-                searchInput.addEventListener('input', function() {
-                    renderList(searchInput.value);
-                });
-
-                searchInput.addEventListener('keydown', function(ev) {
-                    if (ev.key === 'Escape') {
-                        close();
-                        trigger.focus();
-                    }
-                });
-
-                selectEl.addEventListener('change', function() {
-                    renderTrigger();
-                });
-
-                renderTrigger();
-
-                return {
-                    reset() {
-                        if (isMultiple) {
-                            Array.from(selectEl.options).forEach(o => { o.selected = false; });
-                        } else {
-                            selectEl.value = '';
-                        }
-                        renderTrigger();
-                    },
-                    close
-                };
-            }
-
-            document.addEventListener('click', function() {
-                document.querySelectorAll('.s2x-box.is-open').forEach(b => b.classList.remove('is-open'));
-            });
-
             function setupReportsView() {
                 const container = document.querySelector('.rep-stack');
                 if (!container || container.dataset.repInit === '1') return;
@@ -952,11 +522,6 @@
                     usuario: document.getElementById('id_users'),
                 };
 
-                const widgets = {};
-                [tipo, inputs.cliente, inputs.origen, inputs.destino, inputs.usuario].forEach(el => {
-                    if (el) widgets[el.id] = buildSelect2Like(el);
-                });
-
                 function setCardState(key, enabled, lockMessage) {
                     if (!cards[key] || !pills[key] || !locks[key]) return;
                     cards[key].classList.toggle('is-disabled', !enabled);
@@ -972,13 +537,12 @@
                     if (keepIfActive) return;
                     const el = inputs[key];
                     if (!el) return;
-                    if (widgets[el.id]) {
-                        widgets[el.id].reset();
-                    } else if (el.multiple) {
+                    if (el.multiple) {
                         Array.from(el.options).forEach(opt => { opt.selected = false; });
                     } else {
                         el.value = '';
                     }
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
                 }
 
                 function sync(resetUnused = true) {
@@ -1043,7 +607,7 @@
                 sync(false);
                 syncDates();
 
-                tipo.addEventListener('change', () => sync(true));
+                jQuery(tipo).on('change', () => sync(true));
                 fechaIni?.addEventListener('change', syncDates);
                 fechaFin?.addEventListener('change', syncDates);
 

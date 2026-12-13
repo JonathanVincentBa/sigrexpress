@@ -5,65 +5,46 @@
  * (Livewire v4, plain browser events) for server-triggered alerts.
  */
 
-const SweetAlertLaravel = {
-    /**
-     * Close the currently active SweetAlert2 popup.
-     */
-    close: function() {
-        if (typeof Swal !== 'undefined') {
-            Swal.close();
-        }
-    },
-
-    /**
-     * Trigger a confirm action on the current popup.
-     */
-    confirm: function() {
-        if (typeof Swal !== 'undefined' && Swal.isVisible()) {
-            Swal.clickConfirm();
-        }
-    },
-
-    /**
-     * Trigger a cancel action on the current popup.
-     */
-    cancel: function() {
-        if (typeof Swal !== 'undefined' && Swal.isVisible()) {
-            Swal.clickCancel();
-        }
-    },
-
-    /**
-     * Trigger a deny action on the current popup.
-     */
-    deny: function() {
-        if (typeof Swal !== 'undefined' && Swal.isVisible()) {
-            Swal.clickDeny();
-        }
-    },
-
-    /**
-     * Check if a SweetAlert2 popup is currently visible.
-     */
-    isVisible: function() {
-        return typeof Swal !== 'undefined' && Swal.isVisible();
-    },
-
-    /**
-     * Show a popup with the given configuration.
-     */
-    fire: function(config) {
-        if (typeof Swal !== 'undefined') {
-            return Swal.fire(config);
-        }
-        return Promise.resolve();
+(function (global) {
+    if (typeof global.SweetAlertLaravel !== 'undefined') {
+        return;
     }
-};
 
-// Make it available globally
-if (typeof window !== 'undefined') {
-    window.SweetAlertLaravel = SweetAlertLaravel;
-}
+    const SweetAlertLaravel = {
+        close: function() {
+            if (typeof global.Swal !== 'undefined') {
+                global.Swal.close();
+            }
+        },
+        confirm: function() {
+            if (typeof global.Swal !== 'undefined' && global.Swal.isVisible()) {
+                global.Swal.clickConfirm();
+            }
+        },
+        cancel: function() {
+            if (typeof global.Swal !== 'undefined' && global.Swal.isVisible()) {
+                global.Swal.clickCancel();
+            }
+        },
+        deny: function() {
+            if (typeof global.Swal !== 'undefined' && global.Swal.isVisible()) {
+                global.Swal.clickDeny();
+            }
+        },
+        isVisible: function() {
+            return typeof global.Swal !== 'undefined' && global.Swal.isVisible();
+        },
+        fire: function(config) {
+            if (typeof global.Swal !== 'undefined') {
+                return global.Swal.fire(config);
+            }
+
+            return Promise.resolve();
+        }
+    };
+
+    global.SweetAlertLaravel = SweetAlertLaravel;
+})(window);
 
 /*
  * The Livewire and browser-event bridges used to live here, but this file is

@@ -40,8 +40,6 @@ class ReportesManager extends Component
 
     public string $nom_remitente = '';
 
-    public string $customerSearch = '';
-
     public string $ciudad_origen = '';
 
     /** @var list<string> */
@@ -148,7 +146,6 @@ class ReportesManager extends Component
 
         if ($bloque !== 'cliente') {
             $this->nom_remitente = '';
-            $this->customerSearch = '';
         }
 
         if ($bloque !== 'origen') {
@@ -176,16 +173,14 @@ class ReportesManager extends Component
         }
     }
 
-    public function selectCliente(string $nombre): void
-    {
-        $this->nom_remitente = trim($nombre);
-        $this->customerSearch = '';
-    }
-
     public function clearCliente(): void
     {
         $this->nom_remitente = '';
-        $this->customerSearch = '';
+    }
+
+    public function selectCliente(string $customerName): void
+    {
+        $this->nom_remitente = trim($customerName);
     }
 
     public function toggleCiudadDestino(string $ciudad): void
@@ -334,18 +329,6 @@ class ReportesManager extends Component
 
     public function render()
     {
-        $personas = Cache::remember('reportes.remitentes.list', now()->addMinutes(10), function () {
-            return DB::table('cabecera')
-                ->select('nom_remitente')
-                ->whereNotNull('nom_remitente')
-                ->where('nom_remitente', '!=', '')
-                ->distinct()
-                ->orderBy('nom_remitente', 'asc')
-                ->limit(1000)
-                ->pluck('nom_remitente')
-                ->toArray();
-        });
-
         $sucursales = Cache::remember('reportes.sucursales.nombres.v1', now()->addMinutes(10), function () {
             return DB::table('sucursal')
                 ->where('estado', '1')
@@ -385,26 +368,6 @@ class ReportesManager extends Component
                 ->toArray();
         });
 
-        $filteredClientes = [];
-        $terminoCliente = trim($this->customerSearch);
-
-        if ($this->activeFilterType() === 'cliente' && mb_strlen($terminoCliente) >= 1) {
-            $q = mb_strtolower($terminoCliente);
-
-            $filteredClientes = DB::table('cabecera')
-                ->whereNotNull('nom_remitente')
-                ->where('nom_remitente', '!=', '')
-                ->whereRaw('LOWER(nom_remitente) LIKE ?', ['%'.$q.'%'])
-                ->select('nom_remitente')
-                ->distinct()
-                ->orderBy('nom_remitente', 'asc')
-                ->limit(35)
-                ->pluck('nom_remitente')
-                ->map(fn ($nombre) => (string) $nombre)
-                ->values()
-                ->toArray();
-        }
-
         $filteredCiudades = collect($ciudades)->filter(function ($city) {
             $q = trim($this->destinationCitySearch);
             if ($q === '') {
@@ -426,7 +389,6 @@ class ReportesManager extends Component
             'fecha_inicio' => $this->fecha_inicio,
             'fecha_final' => $this->fecha_final,
             'nom_remitente' => $this->nom_remitente,
-            'customerSearch' => $this->customerSearch,
             'ciudad_origen' => $this->ciudad_origen,
             'ciudad_destino' => $this->ciudad_destino,
             'destinationCitySearch' => $this->destinationCitySearch,
@@ -434,7 +396,6 @@ class ReportesManager extends Component
             'activeFilter' => $this->activeFilterType(),
             'sucursales' => $sucursales,
             'usuarios' => $usuarios,
-            'filteredClientes' => $filteredClientes,
             'filteredCiudades' => $filteredCiudades,
         ]);
     }

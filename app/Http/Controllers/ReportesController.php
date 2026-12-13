@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exports\ReporteGeneralExport;
 use App\Services\GuideReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -17,13 +18,10 @@ class ReportesController extends Controller
 
     public function index()
     {
-        $personas = DB::table('cabecera')
-            ->whereNotNull('nom_remitente')
-            ->where('nom_remitente', '!=', '')
-            ->select('nom_remitente')
-            ->distinct()
-            ->orderBy('nom_remitente', 'asc')
-            ->get();
+        $selectedRemitente = old('nom_remitente');
+        $personas = $selectedRemitente
+            ? collect([(object) ['nom_remitente' => $selectedRemitente]])
+            : collect();
 
         $ciudades = DB::table('ciudad')
             ->where('estado', '1')
@@ -44,6 +42,57 @@ class ReportesController extends Controller
             ->get();
 
         return view('reports.index', compact('personas', 'ciudades', 'sucursales', 'usuarios'));
+    }
+
+    public function buscarClientes(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'term' => ['nullable', 'string', 'max:150'],
+        ]);
+        $term = mb_strtolower(trim((string) ($validated['term'] ?? '')));
+
+        if (mb_strlen($term) < 2) {
+            return response()->json([
+                'results' => [],
+                'pagination' => ['more' => false],
+            ]);
+        }
+
+        $supportsFullText = in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
+        $searchTerms = preg_split('/[^\p{L}\p{N}]+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $fullTextSearch = collect($searchTerms)
+            ->filter(fn (string $word): bool => mb_strlen($word) >= 3)
+            ->map(fn (string $word): string => "+{$word}*")
+            ->implode(' ');
+
+        $query = DB::table('cabecera')
+            ->whereNull('deleted_at')
+            ->whereNotNull('nom_remitente')
+            ->where('nom_remitente', '!=', '');
+
+        if ($supportsFullText && $fullTextSearch !== '') {
+            $query->whereFullText('nom_remitente', $fullTextSearch, ['mode' => 'boolean']);
+        } elseif ($supportsFullText) {
+            $query->where('nom_remitente', 'like', $term.'%');
+        } else {
+            $query->whereRaw('LOWER(nom_remitente) LIKE ?', ['%'.$term.'%']);
+        }
+
+        $matches = $query
+            ->select('nom_remitente')
+            ->distinct()
+            ->orderBy('nom_remitente')
+            ->limit(31)
+            ->pluck('nom_remitente')
+            ->map(fn ($name) => (string) $name)
+            ->values();
+
+        return response()->json([
+            'results' => $matches->take(30)
+                ->map(fn (string $name) => ['id' => $name, 'text' => $name])
+                ->values(),
+            'pagination' => ['more' => $matches->count() > 30],
+        ]);
     }
 
     /**

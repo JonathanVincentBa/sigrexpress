@@ -34,7 +34,7 @@
 
         {{-- SweetAlert2 JS (no bundled CSS) --}}
         <script src="{{ $swalJsSrc }}"></script>
-        <script src="{{ asset('vendor/sweetalert/sweet-alert.js') }}" defer></script>
+        <script src="{{ asset('vendor/sweetalert/sweet-alert.js') }}?v={{ filemtime(public_path('vendor/sweetalert/sweet-alert.js')) }}" defer></script>
     @endunless
 
     @if (Session::has('alert.config'))

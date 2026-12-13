@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 function createGuideReferences(): array
@@ -119,7 +120,9 @@ it('requires authentication for every resource module', function () {
         'resources.vehiculo.index',
         'resources.guia-estado.index',
         'resources.manifiesto.index',
+        'resources.guias.clientes.buscar',
         'reports.index',
+        'reports.clientes.buscar',
         'reports.export.pdf',
         'reports.export.excel',
     ] as $routeName) {
@@ -145,6 +148,17 @@ it('renders every authenticated resource module', function () {
     ] as $routeName) {
         $this->get(route($routeName))->assertOk();
     }
+});
+
+it('renders the controller-based report page with the Select2 customer search endpoint', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    $this->actingAs($user);
+
+    $this->get(route('reports.controller'))
+        ->assertOk()
+        ->assertSee('data-placeholder="Cliente"', false)
+        ->assertSee('data-ajax-url="'.route('reports.clientes.buscar').'"', false);
 });
 
 it('shows validation messages in Spanish', function () {
@@ -416,17 +430,25 @@ it('aggregates dashboard guide metrics without separate full-table sums per mont
         ->and((float) $component->viewData('historicalBranchValues')->sole()->total)->toBe(15.25);
 });
 
-it('searches for report customers on demand', function () {
-    $this->actingAs(User::factory()->create());
-    [, , , , , , $person] = createGuideReferences();
+it('selects a report customer through the AJAX selector', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person);
+    $this->actingAs($user);
 
     Livewire::test(ReportesManager::class)
-        ->assertDontSee('Cliente de Prueba')
-        ->set('customerSearch', 'Cliente de')
-        ->assertSee('Cliente de Prueba')
-        ->call('selectCustomer', $person->id_persona)
-        ->assertSet('cliente', (string) $person->id_persona)
-        ->assertSee('Cliente de Prueba');
+        ->set('tipo_reporte', 'cliente_xfacturar')
+        ->assertSee('data-placeholder="Cliente"', false)
+        ->assertSee('data-ajax-url="'.route('reports.clientes.buscar').'"', false)
+        ->assertSee('data-livewire-action="selectCliente"', false)
+        ->assertDontSee('wire:model.live="nom_remitente"', false)
+        ->call('selectCliente', $person->nombre)
+        ->assertSet('nom_remitente', $person->nombre)
+        ->assertSee('Cliente seleccionado')
+        ->assertSee($person->nombre)
+        ->call('clearCliente')
+        ->assertSet('nom_remitente', '')
+        ->assertSee('data-placeholder="Cliente"', false);
 });
 
 it('allows administrators to search inactive users for daily cash closure reports', function (string $roleName) {
@@ -524,20 +546,27 @@ it('leaves guide number fields empty when creating a guide', function () {
         ->assertSet('formData.num_guia_trans', '');
 });
 
-it('prefills a quick customer from the guide search and selects the saved customer', function () {
+it('searches guide customers reactively and creates a customer from an empty search', function () {
     $this->actingAs(User::factory()->create());
-    [, , , , $company, $cargo] = createGuideReferences();
+    [, , , , $company, $cargo, $person] = createGuideReferences();
 
     $component = Livewire::test(CabeceraManager::class)
         ->call('create')
-        ->set('clientSearch', 'Prueba')
+        ->assertSee('wire:model.live.debounce.300ms="clientSearch"', false)
+        ->assertDontSee('data-guide-customer-select', false)
+        ->assertDontSee('data-guide-customer-empty-state', false)
+        ->set('clientSearch', 'Cliente de Prueba')
+        ->assertSee('data-guide-customer-results', false)
         ->assertSee('Cliente de Prueba')
-        ->assertDontSee('Crear nuevo cliente')
-        ->set('clientSearch', '1712')
-        ->assertSee('Cliente de Prueba')
+        ->assertSee('1712345678')
+        ->call('selectClient', $person->id_persona)
+        ->assertSet('formData.id_persona', $person->id_persona)
+        ->assertSet('formData.dni_remitente', $person->num_dni)
         ->set('clientSearch', '1798765432001')
-        ->assertSee('No hay clientes que coincidan con la búsqueda.')
-        ->assertSee('Crear nuevo cliente')
+        ->assertSet('formData.id_persona', '')
+        ->assertSee('data-guide-customer-empty-state', false)
+        ->assertSee('No encontramos coincidencias')
+        ->assertSee('wire:click="openQuickCustomerModal"', false)
         ->call('openQuickCustomerModal')
         ->assertSet('showQuickCustomerModal', true)
         ->assertSet('quickCustomer.num_dni', '1798765432001')
@@ -549,13 +578,38 @@ it('prefills a quick customer from the guide search and selects the saved custom
         ->set('quickCustomer.telefono', '0991111111')
         ->call('saveQuickCustomer')
         ->assertHasNoErrors()
-        ->assertSet('showQuickCustomerModal', false);
+        ->assertSet('showQuickCustomerModal', false)
+        ->assertSet('clientSearch', 'CLIENTE REGISTRADO RÁPIDO · 1798765432001');
 
     $customer = Persona::query()->where('num_dni', '1798765432001')->firstOrFail();
 
     $component
         ->assertSet('formData.id_persona', $customer->id_persona)
         ->assertSet('formData.nom_remitente', 'CLIENTE REGISTRADO RÁPIDO');
+});
+
+it('searches active guide customers by name and identification', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('guias.ver', 'web'));
+    [, , , , , , $person] = createGuideReferences();
+    $this->actingAs($user);
+
+    $this->getJson(route('resources.guias.clientes.buscar', ['term' => 'Prueba']))
+        ->assertOk()
+        ->assertJsonPath('results.0.id', (string) $person->id_persona)
+        ->assertJsonPath('results.0.text', "{$person->nombre} · {$person->num_dni}")
+        ->assertJsonPath('pagination.more', false);
+
+    $this->getJson(route('resources.guias.clientes.buscar', ['term' => substr($person->num_dni, 0, 4)]))
+        ->assertOk()
+        ->assertJsonPath('results.0.id', (string) $person->id_persona);
+});
+
+it('forbids users without guide permission from searching guide customers', function () {
+    $this->actingAs(User::factory()->create());
+
+    $this->getJson(route('resources.guias.clientes.buscar', ['term' => 'Prueba']))
+        ->assertForbidden();
 });
 
 it('stores company logos and normalizes text while preserving lowercase emails', function () {
@@ -732,6 +786,31 @@ it('renders every new authenticated management page', function () {
     ] as $routeName) {
         $this->get(route($routeName))->assertOk();
     }
+});
+
+it('searches report clients with bounded Select2 results', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person);
+    $this->actingAs($user);
+
+    $this->getJson(route('reports.clientes.buscar', ['term' => 'cliente de']))
+        ->assertOk()
+        ->assertJsonPath('results.0.id', 'Cliente de Prueba')
+        ->assertJsonPath('results.0.text', 'Cliente de Prueba')
+        ->assertJsonPath('pagination.more', false);
+});
+
+it('does not search report clients until the Select2 term has two characters', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    $this->actingAs($user);
+
+    $this->getJson(route('reports.clientes.buscar', ['term' => 'a']))
+        ->assertOk()
+        ->assertJsonPath('results', [])
+        ->assertJsonPath('pagination.more', false);
 });
 
 it('exports a validated management report as a PDF', function () {
