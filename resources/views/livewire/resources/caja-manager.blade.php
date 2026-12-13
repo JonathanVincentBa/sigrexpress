@@ -319,7 +319,44 @@
                         <div class="form-grid">
                             <div class="field">
                                 <label for="caja_usuario_nombre">Usuario</label>
-                                <input id="caja_usuario_nombre" type="text" readonly name="usuario" value="{{ strtoupper(auth()->user()?->name ?? '') }}" class="control bg-slate-50">
+                                @if ($isPrivilegedCajaUser)
+                                    <div class="flex items-center gap-2">
+                                        <input
+                                            id="caja_usuario_nombre"
+                                            type="search"
+                                            wire:model.live.debounce.150ms="usuarioAdminSearch"
+                                            placeholder="Buscar y seleccionar usuario..."
+                                            class="control"
+                                            autocomplete="off"
+                                        >
+                                        @if ($usuarioAdmin !== '')
+                                            <button type="button" wire:click="limpiarUsuarioAdmin" class="button secondary text-xs">Limpiar</button>
+                                        @endif
+                                    </div>
+                                    <input type="hidden" name="usuario" value="{{ $usuarioAdmin !== '' ? $usuarioAdmin : auth()->id() }}">
+                                    <div class="mt-1.5 max-h-36 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 divide-y divide-slate-100">
+                                        @forelse ($filteredUsers as $usu)
+                                            <button
+                                                type="button"
+                                                wire:key="caja-user-opt-{{ $usu->id }}"
+                                                wire:click="seleccionarUsuarioAdmin({{ $usu->id }})"
+                                                class="w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-blue-50 {{ (string) $usuarioAdmin === (string) $usu->id ? 'bg-blue-50 font-bold text-blue-800' : 'text-slate-700' }}"
+                                            >
+                                                <span>{{ $usu->name }}</span>
+                                                @if ((string) $usuarioAdmin === (string) $usu->id)
+                                                    <span class="badge active">Seleccionado</span>
+                                                @endif
+                                            </button>
+                                        @empty
+                                            <div class="px-3 py-2 text-xs text-slate-400">Escribe para buscar usuarios</div>
+                                        @endforelse
+                                    </div>
+                                    @if ($usuarioAdmin === '')
+                                        <p class="text-xs text-slate-500">Sin seleccionar otro usuario, se generará tu propio cierre.</p>
+                                    @endif
+                                @else
+                                    <input id="caja_usuario_nombre" type="text" readonly value="{{ strtoupper(auth()->user()?->name ?? '') }}" class="control bg-slate-50">
+                                @endif
                             </div>
                             <div class="field">
                                 <label for="caja_fecha_dia">Fecha</label>
@@ -416,7 +453,7 @@
                                             <button
                                                 type="button"
                                                 wire:key="admin-user-opt-{{ $usu->id }}"
-                                                wire:click="seleccionarUsuarioAdmin({{ $usu->id }}, '{{ addslashes($usu->name) }}')"
+                                                wire:click="seleccionarUsuarioAdmin({{ $usu->id }})"
                                                 class="w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-blue-50 {{ (string) $usuarioAdmin === (string) $usu->id ? 'bg-blue-50 font-bold text-blue-800' : 'text-slate-700' }}"
                                             >
                                                 <span>{{ $usu->name }}</span>

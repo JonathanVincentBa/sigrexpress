@@ -10,6 +10,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 #[Layout('components.layouts.app')]
 #[Title('Reportes Gerenciales')]
@@ -235,7 +236,7 @@ class ReportesManager extends Component
         return $this->reportMeta[$this->tipo_reporte]['bloque'] ?? 'ninguno';
     }
 
-    private function extraerNombreArchivo(\Symfony\Component\HttpFoundation\Response $response, string $fallback): string
+    private function extraerNombreArchivo(Response $response, string $fallback): string
     {
         $disposition = (string) $response->headers->get('content-disposition', '');
         if ($disposition !== '' && preg_match("/filename\\*=UTF-8''([^;]+)|filename=\"?([^\";]+)\"?/i", $disposition, $m)) {
@@ -301,7 +302,7 @@ class ReportesManager extends Component
             $response = app(ReportesController::class)->generar($request);
 
             $ext = $formato === 'excel' ? 'xlsx' : 'pdf';
-            $fallbackName = ($payload['tipo_reporte'] ?? 'reporte') . '_' . now()->format('Ymd_His') . '.' . $ext;
+            $fallbackName = ($payload['tipo_reporte'] ?? 'reporte').'_'.now()->format('Ymd_His').'.'.$ext;
             $filename = $this->extraerNombreArchivo($response, $fallbackName);
 
             if ($response instanceof BinaryFileResponse) {
@@ -364,13 +365,23 @@ class ReportesManager extends Component
                 ->toArray();
         });
 
-        $usuarios = Cache::remember('reportes.usuarios.v2', now()->addMinutes(10), function () {
-            return DB::table('users')
-                ->where('estado', '1')
+        $isAdministrator = Auth::user()?->isAdministrator() ?? false;
+        $userCacheKey = $isAdministrator ? 'reportes.usuarios.v3.all' : 'reportes.usuarios.v3.active';
+        $usuarios = Cache::remember($userCacheKey, now()->addMinutes(10), function () use ($isAdministrator) {
+            $query = DB::table('users');
+            if (! $isAdministrator) {
+                $query->where('estado', '1');
+            }
+
+            return $query
                 ->orderBy('name', 'asc')
-                ->select('id', 'name')
+                ->select('id', 'name', 'estado')
                 ->get()
-                ->map(fn($u) => ['id' => (int) $u->id, 'name' => (string) $u->name])
+                ->map(fn ($user) => [
+                    'id' => (int) $user->id,
+                    'name' => (string) $user->name,
+                    'estado' => (string) $user->estado,
+                ])
                 ->toArray();
         });
 
@@ -383,13 +394,13 @@ class ReportesManager extends Component
             $filteredClientes = DB::table('cabecera')
                 ->whereNotNull('nom_remitente')
                 ->where('nom_remitente', '!=', '')
-                ->whereRaw('LOWER(nom_remitente) LIKE ?', ['%' . $q . '%'])
+                ->whereRaw('LOWER(nom_remitente) LIKE ?', ['%'.$q.'%'])
                 ->select('nom_remitente')
                 ->distinct()
                 ->orderBy('nom_remitente', 'asc')
                 ->limit(35)
                 ->pluck('nom_remitente')
-                ->map(fn($nombre) => (string) $nombre)
+                ->map(fn ($nombre) => (string) $nombre)
                 ->values()
                 ->toArray();
         }

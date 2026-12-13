@@ -76,14 +76,14 @@ class ReportesController extends Controller
 
         // Generamos un nombre de archivo limpio (sin caracteres raros) para evitar bloqueos del navegador
         $baseNombre = Str::slug(
-            $tituloReporte . '_' . $validated['fecha_inicio'] . '_al_' . $validated['fecha_final'],
+            $tituloReporte.'_'.$validated['fecha_inicio'].'_al_'.$validated['fecha_final'],
             '_'
         );
 
         if ($formato === 'excel') {
             return Excel::download(
                 new ReporteGeneralExport($datos['guias'], $tituloReporte, $validated, $datos),
-                $baseNombre . '.xlsx',
+                $baseNombre.'.xlsx',
                 \Maatwebsite\Excel\Excel::XLSX,
                 [
                     'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -103,7 +103,7 @@ class ReportesController extends Controller
             'tipo' => $tipo,
         ])->setPaper('a4', 'landscape');
 
-        return $pdf->download($baseNombre . '.pdf');
+        return $pdf->download($baseNombre.'.pdf');
     }
 
     /**
@@ -113,10 +113,10 @@ class ReportesController extends Controller
     {
         $usuario = Auth::user();
         $usuarioId = $usuario->id;
-        $hoy = now()->toDateString();
+        $hoy = now('America/Guayaquil')->toDateString();
 
         $guias = DB::table('cabecera')
-            ->whereDate('updated_at', $hoy)
+            ->whereDate('fecha_cancelacion', $hoy)
             ->where('id_users_update', $usuarioId)
             ->where('estado', '1')
             ->orderBy('num_guia', 'asc')
@@ -131,7 +131,7 @@ class ReportesController extends Controller
             'total' => $total,
         ]);
 
-        $nombreCierre = Str::slug('CierreCaja_' . ($usuario->name ?? 'Usuario') . '_' . $hoy, '_');
+        $nombreCierre = Str::slug('CierreCaja_'.($usuario->name ?? 'Usuario').'_'.$hoy, '_');
 
         return $pdf->download("{$nombreCierre}.pdf");
     }
@@ -145,37 +145,38 @@ class ReportesController extends Controller
         $base = $titulos[$tipo] ?? 'Reporte Gerencial';
 
         // 1. Reportes por Cliente / Remitente
-        if (!empty($filtros['nom_remitente'])) {
-            return $base . ' - ' . mb_strtoupper(trim($filtros['nom_remitente']));
+        if (! empty($filtros['nom_remitente'])) {
+            return $base.' - '.mb_strtoupper(trim($filtros['nom_remitente']));
         }
 
         // 2. Reportes por Sucursal / Ciudad de Origen
-        if (!empty($filtros['ciudad_origen'])) {
+        if (! empty($filtros['ciudad_origen'])) {
             $origen = trim($filtros['ciudad_origen']);
             if (is_numeric($origen)) {
                 $sucursalNombre = DB::table('sucursal')->where('id_sucursal', (int) $origen)->value('nombre');
                 $origen = $sucursalNombre ?: $origen;
             }
-            return $base . ' - ' . mb_strtoupper($origen);
+
+            return $base.' - '.mb_strtoupper($origen);
         }
 
         // 3. Reportes por Ciudades de Destino
-        if (!empty($filtros['ciudad_destino']) && is_array($filtros['ciudad_destino'])) {
+        if (! empty($filtros['ciudad_destino']) && is_array($filtros['ciudad_destino'])) {
             $destinos = array_filter(array_map('trim', $filtros['ciudad_destino']));
             if (count($destinos) === 1) {
-                return $base . ' - ' . mb_strtoupper(reset($destinos));
+                return $base.' - '.mb_strtoupper(reset($destinos));
             } elseif (count($destinos) > 1 && count($destinos) <= 3) {
-                return $base . ' - ' . mb_strtoupper(implode(', ', $destinos));
+                return $base.' - '.mb_strtoupper(implode(', ', $destinos));
             } elseif (count($destinos) > 3) {
-                return $base . ' - VARIAS CIUDADES (' . count($destinos) . ')';
+                return $base.' - VARIAS CIUDADES ('.count($destinos).')';
             }
         }
 
         // 4. Reportes por Usuario de Caja
-        if (!empty($filtros['id_users'])) {
+        if (! empty($filtros['id_users'])) {
             $usuarioNombre = DB::table('users')->where('id', (int) $filtros['id_users'])->value('name');
             if ($usuarioNombre) {
-                return $base . ' - ' . mb_strtoupper(trim($usuarioNombre));
+                return $base.' - '.mb_strtoupper(trim($usuarioNombre));
             }
         }
 

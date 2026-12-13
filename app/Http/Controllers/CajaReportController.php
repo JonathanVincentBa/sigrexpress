@@ -15,11 +15,24 @@ class CajaReportController extends Controller
     {
         /** @var User $actor */
         $actor = $request->user();
-        $fecha = $request->input('fecha', now('America/Guayaquil')->toDateString());
+        abort_unless($actor->isAdministrator() || $actor->id_sucursal !== null, 403);
 
-        $validated = validator(['fecha' => $fecha], [
+        $validated = validator([
+            'fecha' => $request->input('fecha', now('America/Guayaquil')->toDateString()),
+            'usuario' => $request->input('usuario'),
+        ], [
             'fecha' => ['required', 'date', 'before_or_equal:'.now('America/Guayaquil')->toDateString()],
+            'usuario' => ['nullable', 'integer', 'exists:users,id'],
         ])->validate();
+
+        $requestedUserId = $validated['usuario'] ?? null;
+        if (! $actor->isAdministrator() && $requestedUserId !== null) {
+            abort_unless((int) $requestedUserId === (int) $actor->id, 403);
+        }
+
+        $targetUser = $actor->isAdministrator() && $requestedUserId !== null
+            ? User::query()->findOrFail((int) $requestedUserId)
+            : $actor;
 
         $query = Cabecera::query()
             ->withoutGlobalScope(AssignedBranchScope::class)
@@ -29,7 +42,7 @@ class CajaReportController extends Controller
                 'formaPago',
             ])
             ->where('estado', '1')
-            ->where('id_users_update', $actor->id)
+            ->where('id_users_update', $targetUser->id)
             ->whereDate('fecha_cancelacion', $validated['fecha']);
 
         if ($actor->isBranchRestricted() && ! empty($actor->id_sucursal)) {
@@ -40,7 +53,7 @@ class CajaReportController extends Controller
         $total = (float) $guias->sum(fn (Cabecera $g) => (float) $g->valor_guia);
 
         return Pdf::loadView('caja.reportes.usuario', [
-            'usuario' => $actor,
+            'usuario' => $targetUser,
             'guias' => $guias,
             'total' => $total,
             'fecha' => $validated['fecha'],
@@ -52,6 +65,7 @@ class CajaReportController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         abort_unless($actor->can('cajas.gestionar'), 403);
+        abort_unless($actor->isAdministrator() || $actor->id_sucursal !== null, 403);
 
         $validated = $request->validate([
             'usuario' => ['required', 'integer', 'exists:users,id'],

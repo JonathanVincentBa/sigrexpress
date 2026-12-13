@@ -429,6 +429,48 @@ it('searches for report customers on demand', function () {
         ->assertSee('Cliente de Prueba');
 });
 
+it('allows administrators to search inactive users for daily cash closure reports', function (string $roleName) {
+    $administrator = User::factory()->create();
+    $role = Role::query()->firstOrCreate([
+        'name' => $roleName,
+        'guard_name' => 'web',
+    ]);
+    $administrator->assignRole($role);
+    $inactiveUser = User::factory()->create(['estado' => '0']);
+
+    $this->actingAs($administrator);
+
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'cierres_diarios')
+        ->assertSee('Escribe el nombre del usuario para mostrar resultados.')
+        ->assertDontSee($inactiveUser->name)
+        ->set('userSearch', $inactiveUser->name)
+        ->assertViewHas('usuarios', fn ($users): bool => collect($users)->contains(
+            fn (array $user): bool => $user['id'] === $inactiveUser->id && $user['estado'] === '0',
+        ))
+        ->assertSee($inactiveUser->name)
+        ->assertSee('Inactivo')
+        ->set('id_users', (string) $inactiveUser->id)
+        ->assertSee('Usuario seleccionado')
+        ->assertSee($inactiveUser->name);
+})->with([
+    'Administrador' => ['Administrador'],
+    'Super Admin' => ['Super Admin'],
+]);
+
+it('keeps inactive users out of the daily cash closure selector for non-administrators', function () {
+    $user = User::factory()->create();
+    $inactiveUser = User::factory()->create(['estado' => '0']);
+
+    $this->actingAs($user);
+
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'cierres_diarios')
+        ->set('userSearch', $inactiveUser->name)
+        ->assertDontSee($inactiveUser->name)
+        ->assertSee('No se encontraron usuarios con ese nombre.');
+});
+
 it('saves a guide and calculates each detail line and guide charge', function () {
     $user = User::factory()->create();
     [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();

@@ -11,8 +11,10 @@ use App\Models\MotivoTraslado;
 use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\User;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 function cajaTestPermission(string $name): Permission
 {
@@ -25,7 +27,7 @@ function cajaTestPermission(string $name): Permission
 /**
  * @return array{Cabecera, Detalle}
  */
-function createCajaTestGuide(User $user): array
+function createCajaTestGuide(User $user, int $guideNumber = 987654321, ?Sucursal $branchOverride = null): array
 {
     $company = Empresa::query()->create([
         'razon_social' => 'Empresa de caja',
@@ -63,7 +65,7 @@ function createCajaTestGuide(User $user): array
     ]);
 
     $guide = Cabecera::query()->create([
-        'id_sucursal' => $branch->id_sucursal,
+        'id_sucursal' => $branchOverride?->id_sucursal ?? $branch->id_sucursal,
         'id_motivo_traslado' => $reason->id_motivo_traslado,
         'id_forma_pago' => $payment->id_formas_pago,
         'id_users' => $user->id,
@@ -75,7 +77,7 @@ function createCajaTestGuide(User $user): array
         'direccion_remitente' => $person->direccion,
         'fono_remitente' => $person->telefono,
         'nom_destinatario' => 'Destinatario de caja',
-        'num_guia' => 987654321,
+        'num_guia' => $guideNumber,
         'fecha_emision' => now(),
         'flete' => 2.46,
         'valor_guia' => 2.46,
@@ -89,6 +91,35 @@ function createCajaTestGuide(User $user): array
     ]);
 
     return [$guide, $detail];
+}
+
+function assignCajaTestRole(User $user, string $roleName): void
+{
+    $role = Role::query()->firstOrCreate([
+        'name' => $roleName,
+        'guard_name' => 'web',
+    ]);
+
+    $user->assignRole($role);
+}
+
+function cajaTestPdfResponse(bool $setsPaper = true): Barryvdh\DomPDF\PDF
+{
+    $pdf = Mockery::mock(Barryvdh\DomPDF\PDF::class);
+
+    if ($setsPaper) {
+        $pdf->shouldReceive('setPaper')
+            ->once()
+            ->with('a4', 'portrait')
+            ->andReturnSelf();
+    }
+
+    $pdf->shouldReceive('download')
+        ->once()
+        ->with(Mockery::type('string'))
+        ->andReturn(response('PDF', 200, ['Content-Type' => 'application/pdf']));
+
+    return $pdf;
 }
 
 it('requires caja permission instead of guide permission to open the caja module', function () {
@@ -130,6 +161,8 @@ it('generates the authenticated user cash report with caja closing permission', 
         cajaTestPermission('cajas.ver'),
         cajaTestPermission('cajas.cerrar'),
     ]);
+    [$guide] = createCajaTestGuide($cashier);
+    $cashier->update(['id_sucursal' => $guide->id_sucursal]);
 
     $this->actingAs($cashier)
         ->get(route('caja.reportes.usuario', [
@@ -145,6 +178,8 @@ it('rejects future dates when generating a personal cash report', function () {
         cajaTestPermission('cajas.ver'),
         cajaTestPermission('cajas.cerrar'),
     ]);
+    [$guide] = createCajaTestGuide($cashier);
+    $cashier->update(['id_sucursal' => $guide->id_sucursal]);
 
     $this->actingAs($cashier)
         ->get(route('caja.reportes.usuario', [
@@ -167,6 +202,252 @@ it('forbids generating another user cash report without caja management permissi
             'fecha' => now('America/Guayaquil')->toDateString(),
         ]))
         ->assertForbidden();
+});
+
+it('shows administrators pending guides from every agency without date limits', function (string $roleName) {
+    $administrator = User::factory()->create();
+    assignCajaTestRole($administrator, $roleName);
+    $creator = User::factory()->create();
+
+    [$olderGuide] = createCajaTestGuide($creator, 111111111);
+    $olderGuide->update(['estatus_cobro' => 'Pendiente']);
+    $olderGuide->created_at = now()->subYears(2);
+    $olderGuide->save();
+
+    [$otherAgencyGuide] = createCajaTestGuide(User::factory()->create(), 222222222);
+    $otherAgencyGuide->update(['estatus_cobro' => 'Pendiente']);
+
+    [$cancelledGuide] = createCajaTestGuide(
+        $creator,
+        333333333,
+        Sucursal::query()->findOrFail($olderGuide->id_sucursal),
+    );
+    $cancelledGuide->update(['estatus_cobro' => 'Cancelado']);
+
+    $this->actingAs($administrator);
+
+    Livewire::test(CajaManager::class)
+        ->assertSee('111111111')
+        ->assertSee('222222222')
+        ->assertDontSee('333333333');
+})->with([
+    'Administrador' => ['Administrador'],
+    'Super Admin' => ['Super Admin'],
+]);
+
+it('shows secretaries all pending guides from their agency and no other agency guides', function () {
+    $secretary = User::factory()->create();
+    assignCajaTestRole($secretary, 'Secretaria');
+    $firstCreator = User::factory()->create();
+    $secondCreator = User::factory()->create();
+
+    [$agencyGuide] = createCajaTestGuide($firstCreator, 444444444);
+    $agencyBranch = Sucursal::query()->findOrFail($agencyGuide->id_sucursal);
+    $agencyGuide->update(['estatus_cobro' => 'Pendiente']);
+
+    [$olderAgencyGuide] = createCajaTestGuide($secondCreator, 555555555, $agencyBranch);
+    $olderAgencyGuide->update(['estatus_cobro' => 'Pendiente']);
+    $olderAgencyGuide->created_at = now()->subYears(2);
+    $olderAgencyGuide->save();
+
+    [$cancelledAgencyGuide] = createCajaTestGuide($firstCreator, 666666666, $agencyBranch);
+    $cancelledAgencyGuide->update(['estatus_cobro' => 'Cancelado']);
+
+    [$otherAgencyGuide] = createCajaTestGuide(User::factory()->create(), 777777777);
+    $otherAgencyGuide->update(['estatus_cobro' => 'Pendiente']);
+
+    $secretary->update(['id_sucursal' => $agencyBranch->id_sucursal]);
+    $secretary->givePermissionTo([
+        cajaTestPermission('cajas.ver'),
+        cajaTestPermission('cajas.cerrar'),
+        cajaTestPermission('cajas.gestionar'),
+    ]);
+    $this->actingAs($secretary);
+
+    Livewire::test(CajaManager::class)
+        ->assertSee('444444444')
+        ->assertSee('555555555')
+        ->assertDontSee('666666666')
+        ->assertDontSee('777777777');
+});
+
+it('lets administrators find inactive users when creating and reviewing cash', function (string $roleName) {
+    $administrator = User::factory()->create();
+    assignCajaTestRole($administrator, $roleName);
+    $administrator->givePermissionTo([
+        cajaTestPermission('cajas.ver'),
+        cajaTestPermission('cajas.cerrar'),
+        cajaTestPermission('cajas.gestionar'),
+    ]);
+    $inactiveUser = User::factory()->create(['estado' => '0']);
+
+    $this->actingAs($administrator);
+
+    Livewire::test(CajaManager::class)
+        ->call('cambiarVista', 'crear')
+        ->set('usuarioAdminSearch', $inactiveUser->name)
+        ->assertViewHas('filteredUsers', fn ($users): bool => $users->contains('id', $inactiveUser->id))
+        ->call('seleccionarUsuarioAdmin', $inactiveUser->id)
+        ->assertSet('usuarioAdmin', (string) $inactiveUser->id)
+        ->call('cambiarVista', 'revision')
+        ->set('usuarioAdminSearch', $inactiveUser->name)
+        ->assertViewHas('filteredUsers', fn ($users): bool => $users->contains('id', $inactiveUser->id))
+        ->assertSee($inactiveUser->name);
+})->with([
+    'Administrador' => ['Administrador'],
+    'Super Admin' => ['Super Admin'],
+]);
+
+it('generates the selected inactive user cash report for administrators', function () {
+    $administrator = User::factory()->create();
+    assignCajaTestRole($administrator, 'Administrador');
+    $administrator->givePermissionTo([
+        cajaTestPermission('cajas.ver'),
+        cajaTestPermission('cajas.cerrar'),
+    ]);
+    $inactiveUser = User::factory()->create(['estado' => '0']);
+    [$guide] = createCajaTestGuide($inactiveUser, 123456789);
+    $today = now('America/Guayaquil')->toDateString();
+    $guide->update([
+        'id_users_update' => $inactiveUser->id,
+        'estatus_cobro' => 'Cancelado',
+        'fecha_cancelacion' => now('America/Guayaquil'),
+    ]);
+
+    $pdf = cajaTestPdfResponse();
+    Pdf::expects('loadView')
+        ->with('caja.reportes.usuario', Mockery::on(function (array $data) use ($inactiveUser, $guide): bool {
+            return $data['usuario']->is($inactiveUser)
+                && $data['guias']->modelKeys() === [$guide->id_cabecera]
+                && (float) $data['total'] === (float) $guide->valor_guia;
+        }))
+        ->andReturn($pdf);
+
+    $this->actingAs($administrator)
+        ->get(route('caja.reportes.usuario', [
+            'fecha' => $today,
+            'usuario' => $inactiveUser->id,
+        ]))
+        ->assertOk()
+        ->assertHeader('content-type', 'application/pdf');
+});
+
+it('prevents non-administrators from selecting another user for a cash report', function () {
+    $cashier = User::factory()->create();
+    $cashier->givePermissionTo([
+        cajaTestPermission('cajas.ver'),
+        cajaTestPermission('cajas.cerrar'),
+    ]);
+    [$guide] = createCajaTestGuide($cashier, 123456790);
+    $cashier->update(['id_sucursal' => $guide->id_sucursal]);
+    $otherUser = User::factory()->create();
+
+    $this->actingAs($cashier)
+        ->get(route('caja.reportes.usuario', [
+            'fecha' => now('America/Guayaquil')->toDateString(),
+            'usuario' => $otherUser->id,
+        ]))
+        ->assertForbidden();
+});
+
+it('does not show pending guides to non-administrators without an assigned agency', function () {
+    $cashier = User::factory()->create();
+    $cashier->givePermissionTo(cajaTestPermission('cajas.ver'));
+    [$guide] = createCajaTestGuide(User::factory()->create(), 888888888);
+    $guide->update(['estatus_cobro' => 'Pendiente']);
+
+    $this->actingAs($cashier);
+
+    Livewire::test(CajaManager::class)
+        ->assertDontSee('888888888');
+});
+
+it('lists pending guides newest first with ten guides per page', function () {
+    $cashier = User::factory()->create();
+    [$newestGuide] = createCajaTestGuide($cashier, 900000001);
+    $branchId = $newestGuide->id_sucursal;
+    $cashier->update(['id_sucursal' => $branchId]);
+
+    $newestGuide->estatus_cobro = 'Pendiente';
+    $newestGuide->created_at = now();
+    $newestGuide->save();
+
+    for ($offset = 1; $offset <= 10; $offset++) {
+        $guide = $newestGuide->replicate();
+        $guide->num_guia = 900000001 + $offset;
+        $guide->created_at = now()->subDays($offset);
+        $guide->save();
+    }
+
+    $this->actingAs($cashier);
+
+    Livewire::test(CajaManager::class)
+        ->assertViewHas('guias', function ($guias): bool {
+            return $guias->perPage() === 10
+                && $guias->getCollection()
+                    ->pluck('num_guia')
+                    ->map(fn ($number): int => (int) $number)
+                    ->all() === range(900000001, 900000010);
+        })
+        ->assertDontSee('900000011');
+});
+
+it('denies cash reports to non-administrators without an assigned agency', function () {
+    $secretary = User::factory()->create();
+    $secretary->givePermissionTo([
+        cajaTestPermission('cajas.ver'),
+        cajaTestPermission('cajas.cerrar'),
+        cajaTestPermission('cajas.gestionar'),
+    ]);
+
+    $this->actingAs($secretary)
+        ->get(route('caja.reportes.usuario', [
+            'fecha' => now('America/Guayaquil')->toDateString(),
+        ]))
+        ->assertForbidden();
+
+    $this->get(route('caja.reportes.admin', [
+        'usuario' => User::factory()->create()->id,
+        'fecha' => now('America/Guayaquil')->toDateString(),
+    ]))
+        ->assertForbidden();
+});
+
+it('generates the gerencial cash close for the logged-in user using the payment date', function () {
+    $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
+    $cashier = User::factory()->create();
+    $cashier->givePermissionTo(cajaTestPermission('reportes.ver'));
+    $anotherUser = User::factory()->create();
+    $today = now('America/Guayaquil')->toDateString();
+
+    [$paidGuide] = createCajaTestGuide($cashier, 234567890);
+    $paidGuide->id_users_update = $cashier->id;
+    $paidGuide->estatus_cobro = 'Cancelado';
+    $paidGuide->fecha_cancelacion = now('America/Guayaquil')->setTime(9, 0);
+    $paidGuide->updated_at = now('America/Guayaquil')->subDay();
+    $paidGuide->save();
+
+    [$otherUserGuide] = createCajaTestGuide($anotherUser, 345678901);
+    $otherUserGuide->update([
+        'id_users_update' => $anotherUser->id,
+        'estatus_cobro' => 'Cancelado',
+        'fecha_cancelacion' => now('America/Guayaquil')->setTime(10, 0),
+    ]);
+
+    $pdf = cajaTestPdfResponse(false);
+    Pdf::expects('loadView')
+        ->with('reports.pdf.cierre_usuario', Mockery::on(function (array $data) use ($cashier, $paidGuide, $today): bool {
+            return $data['usuario']->is($cashier)
+                && $data['fecha'] === $today
+                && array_map('intval', $data['guias']->pluck('id_cabecera')->all()) === [(int) $paidGuide->id_cabecera]
+                && (float) $data['total'] === (float) $paidGuide->valor_guia;
+        }))
+        ->andReturn($pdf);
+
+    $this->actingAs($cashier)
+        ->get(route('reports.cierre.usuario'))
+        ->assertOk()
+        ->assertHeader('content-type', 'application/pdf');
 });
 
 it('updates a guide and recalculates its detail and cash totals', function () {

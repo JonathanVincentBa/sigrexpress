@@ -80,7 +80,7 @@ class CajaManager extends Component
 
     public function isPrivilegedCajaUser(): bool
     {
-        return $this->currentUser()?->can('cajas.gestionar') ?? false;
+        return $this->currentUser()?->isAdministrator() ?? false;
     }
 
     private function aplicarReglaRolUsuarioAdmin(): void
@@ -96,14 +96,16 @@ class CajaManager extends Component
         }
     }
 
-    public function seleccionarUsuarioAdmin(int $userId, string $userName): void
+    public function seleccionarUsuarioAdmin(int $userId): void
     {
         if (! $this->isPrivilegedCajaUser()) {
             return;
         }
 
-        $this->usuarioAdmin = (string) $userId;
-        $this->usuarioAdminSearch = $userName;
+        $user = User::query()->findOrFail($userId);
+
+        $this->usuarioAdmin = (string) $user->id;
+        $this->usuarioAdminSearch = $user->name;
     }
 
     public function limpiarUsuarioAdmin(): void
@@ -387,14 +389,14 @@ class CajaManager extends Component
             ->withoutGlobalScope(AssignedBranchScope::class)
             ->with(['usuario', 'persona'])
             ->where('estado', '1')
-            ->whereNull('fecha_cancelacion');
+            ->where('estatus_cobro', 'Pendiente');
 
-        if (! $isPrivileged && $user) {
-            $guiasPendientesQuery->where('id_users', $user->id);
-        }
-
-        if ($user?->isBranchRestricted() && ! empty($user->id_sucursal)) {
-            $guiasPendientesQuery->where('id_sucursal', $user->id_sucursal);
+        if (! $isPrivileged) {
+            if ($user?->id_sucursal !== null) {
+                $guiasPendientesQuery->where('id_sucursal', $user->id_sucursal);
+            } else {
+                $guiasPendientesQuery->whereRaw('1 = 0');
+            }
         }
 
         if ($search !== '') {
@@ -412,13 +414,14 @@ class CajaManager extends Component
 
         if (! $isPrivileged && $user) {
             $cajaDiaQuery->where('id_users_update', $user->id);
+            if ($user->id_sucursal !== null) {
+                $cajaDiaQuery->where('id_sucursal', $user->id_sucursal);
+            } else {
+                $cajaDiaQuery->whereRaw('1 = 0');
+            }
         } elseif ($user) {
             $targetUserId = $this->usuarioAdmin !== '' ? (int) $this->usuarioAdmin : (int) $user->id;
             $cajaDiaQuery->where('id_users_update', $targetUserId);
-        }
-
-        if ($user?->isBranchRestricted() && ! empty($user->id_sucursal)) {
-            $cajaDiaQuery->where('id_sucursal', $user->id_sucursal);
         }
 
         $guiasCajaDia = (clone $cajaDiaQuery)->orderBy('fecha_cancelacion')->get();
@@ -427,7 +430,6 @@ class CajaManager extends Component
         $userQuery = mb_strtolower(trim($this->usuarioAdminSearch));
         $filteredUsers = $isPrivileged
             ? User::query()
-                ->where('estado', '1')
                 ->when($userQuery !== '', fn ($query) => $query->where('name', 'like', "%{$userQuery}%"))
                 ->orderBy('name')
                 ->limit(12)
@@ -462,7 +464,10 @@ class CajaManager extends Component
             : collect();
 
         return view('livewire.resources.caja-manager', [
-            'guias' => $guiasPendientesQuery->orderBy('created_at')->paginate(7),
+            'guias' => $guiasPendientesQuery
+                ->orderByDesc('created_at')
+                ->orderByDesc('id_cabecera')
+                ->paginate(10),
             'guiasCajaDia' => $guiasCajaDia,
             'totalCajaDia' => $totalCajaDia,
             'formasPago' => FormasPago::query()->where('estado', '1')->orderBy('descripcion')->get(),

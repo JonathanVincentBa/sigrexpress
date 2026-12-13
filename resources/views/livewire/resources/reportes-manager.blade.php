@@ -545,7 +545,8 @@
             ->map(function ($u) {
                 $id = is_array($u) ? $u['id'] ?? '' : (is_object($u) ? $u->id ?? '' : $u);
                 $name = is_array($u) ? $u['name'] ?? $id : (is_object($u) ? $u->name ?? $id : $u);
-                return ['id' => (string) $id, 'name' => (string) $name];
+                $estado = is_array($u) ? $u['estado'] ?? '1' : (is_object($u) ? $u->estado ?? '1' : '1');
+                return ['id' => (string) $id, 'name' => (string) $name, 'estado' => (string) $estado];
             })
             ->filter(fn($item) => $item['id'] !== '')
             ->values();
@@ -553,7 +554,7 @@
         $qUsuario = mb_strtolower(trim($userSearch ?? ''));
         $usuariosFiltrados =
             $qUsuario === ''
-                ? $listaUsuarios
+                ? collect()
                 : $listaUsuarios->filter(fn($item) => str_contains(mb_strtolower($item['name']), $qUsuario))->values();
 
         $usuarioSeleccionado = $listaUsuarios->firstWhere('id', (string) ($id_users ?? ''));
@@ -997,7 +998,7 @@
                             </div>
                         @else
                             <input wire:model.live.debounce.150ms="userSearch" id="userSearch" type="search"
-                                class="control" placeholder="Buscar usuario por nombre..." autocomplete="off">
+                                class="control" placeholder="Escribe el nombre para buscar usuarios..." autocomplete="off">
 
                             <div class="rm-city-list">
                                 @forelse ($usuariosFiltrados as $uItem)
@@ -1006,10 +1007,14 @@
                                         wire:click="$set('id_users', @js($uItem['id']))"
                                         class="rm-city-btn {{ $isUserSel ? 'is-selected' : '' }}">
                                         <span>{{ $uItem['name'] }}</span>
-                                        <span>{{ $isUserSel ? 'Activo' : 'Seleccionar' }}</span>
+                                        <span class="rm-badge {{ $uItem['estado'] === '1' ? 'is-active' : '' }}">
+                                            {{ $uItem['estado'] === '1' ? 'Activo' : 'Inactivo' }}
+                                        </span>
                                     </button>
                                 @empty
-                                    <div class="rm-locked-msg">Sin usuarios coincidentes.</div>
+                                    <div class="rm-locked-msg">
+                                        {{ $qUsuario === '' ? 'Escribe el nombre del usuario para mostrar resultados.' : 'No se encontraron usuarios con ese nombre.' }}
+                                    </div>
                                 @endforelse
                             </div>
                         @endif
