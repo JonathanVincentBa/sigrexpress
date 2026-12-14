@@ -15,7 +15,7 @@ use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithHeadings, WithMapping, WithStyles, WithEvents
+class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents, WithHeadings, WithMapping, WithStyles
 {
     /**
      * @param  Collection<int, mixed>  $guias
@@ -42,7 +42,7 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithHeadin
         return [
             'N.º Guía',
             'Fecha Emisión',
-            'Ciudad Origen',
+            'Agencia Origen',
             'Ciudad Destino',
             'Remitente',
             'Destinatario',
@@ -56,7 +56,6 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithHeadin
     }
 
     /**
-     * @param  mixed  $guia
      * @return list<mixed>
      */
     public function map(mixed $guia): array
@@ -64,7 +63,7 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithHeadin
         return [
             $guia->num_guia ?? '',
             ! empty($guia->fecha_emision) ? date('d/m/Y', strtotime((string) $guia->fecha_emision)) : '',
-            $guia->ciudad_origen ?? '',
+            $guia->origen_reporte ?? $guia->ciudad_origen ?? '',
             $guia->ciudad_destino ?? '',
             $guia->nom_remitente ?? '',
             $guia->nom_destinatario ?? '',

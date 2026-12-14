@@ -35,7 +35,7 @@
                             <td><strong>{{ $guide->num_guia }}</strong></td>
                             <td>{{ $guide->persona?->nombre ?? $guide->nom_remitente }}</td>
                             <td>{{ $guide->nom_destinatario }}</td>
-                            <td>{{ $guide->ciudad_origen }}</td>
+                            <td>{{ $guide->origen_completo }}</td>
                             <td>{{ $guide->ciudad_destino }}</td>
                             <td>{{ $guide->fecha_emision?->format('d/m/Y H:i') }}</td>
                             <td>${{ number_format((float) $guide->valor_guia, 2) }}</td>

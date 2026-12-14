@@ -608,6 +608,34 @@ it('limits daily cash closures to the cashier branch', function () {
         ->and((int) $excluded->id_sucursal)->not->toBe((int) $included->id_sucursal);
 });
 
+it('shows the issuing agency in reports and a combined origin in grids, falling back to the city', function () {
+    $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
+    $today = now('America/Guayaquil')->toDateString();
+    $cashier = User::factory()->create();
+    [$guide] = createCajaTestGuide($cashier, 123450021);
+    $guide->load('sucursal.ciudad');
+
+    expect($guide->agencia_origen)->toBe('Agencia de caja')
+        ->and($guide->origen_completo)->toBe('Agencia de caja - Quito');
+
+    $closing = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, $today, $today);
+    $row = $closing['guias']->first();
+
+    expect($row->origen_reporte)->toBe('Agencia de caja')
+        ->and($row->origen_completo)->toBe('Agencia de caja - Quito');
+
+    $guide->sucursal->update(['nombre' => 'QUITO']);
+    expect($guide->fresh('sucursal')->origen_completo)->toBe('Quito');
+
+    Cabecera::query()->withoutGlobalScopes()->whereKey($guide->id_cabecera)->update(['id_sucursal' => null]);
+    $historical = Cabecera::query()->withoutGlobalScopes()->findOrFail($guide->id_cabecera);
+    $historicalRow = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, $today, $today)['guias']->first();
+
+    expect($historical->agencia_origen)->toBe('Quito')
+        ->and($historical->origen_completo)->toBe('Quito')
+        ->and($historicalRow->origen_reporte)->toBe('Quito');
+});
+
 it('updates a guide and recalculates its detail and cash totals', function () {
     $user = User::factory()->create();
     $user->givePermissionTo([

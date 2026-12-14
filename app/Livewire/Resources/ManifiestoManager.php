@@ -207,12 +207,13 @@ class ManifiestoManager extends Component
                 ->get(['id_persona', 'nombre']),
             'availableGuides' => $this->showModal
                 ? Cabecera::query()
+                    ->with('sucursal.ciudad')
                     ->where('estado', '1')
                     ->where('estado_tracking', 'EN BODEGA')
                     ->whereDoesntHave('manifiestos')
                     ->orderByDesc('fecha_emision')
                     ->limit(100)
-                    ->get(['id_cabecera', 'num_guia', 'nom_remitente', 'nom_destinatario', 'ciudad_origen', 'ciudad_destino'])
+                    ->get(['id_cabecera', 'id_sucursal', 'num_guia', 'nom_remitente', 'nom_destinatario', 'ciudad_origen', 'ciudad_destino'])
                 : collect(),
         ]);
     }

@@ -31,7 +31,7 @@
     </table>
     <h2>Guías asignadas ({{ $manifest->guias->count() }})</h2>
     <table class="guides">
-        <thead><tr><th>N.º guía</th><th>Fecha</th><th>Remitente</th><th>Destinatario</th><th>Origen</th><th>Destino</th><th>Estado</th><th>Detalle</th></tr></thead>
+        <thead><tr><th>N.º guía</th><th>Fecha</th><th>Remitente</th><th>Destinatario</th><th>Agencia origen</th><th>Destino</th><th>Estado</th><th>Detalle</th></tr></thead>
         <tbody>
             @foreach ($manifest->guias as $guide)
                 <tr>
@@ -39,7 +39,7 @@
                     <td>{{ $guide->fecha_emision?->format('d/m/Y') }}</td>
                     <td>{{ $guide->nom_remitente }}</td>
                     <td>{{ $guide->nom_destinatario }}</td>
-                    <td>{{ $guide->ciudad_origen }}</td>
+                    <td>{{ $guide->agencia_origen }}</td>
                     <td>{{ $guide->ciudad_destino }}</td>
                     <td>{{ $guide->estado_tracking }}</td>
                     <td>{{ $guide->detalles->pluck('descripcion')->implode(', ') }}</td>

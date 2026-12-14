@@ -24,34 +24,35 @@
                 >
                 <button type="button" wire:click="$refresh" class="button primary">Buscar</button>
             </div>
+            <span>Total: <strong>{{ $guias->total() }}</strong></span>
         </div>
 
         <div class="table-wrap">
             <table>
                 <thead>
                     <tr>
-                        <th class="whitespace-nowrap">Guía</th>
-                        <th>Usuario Creador</th>
-                        <th class="whitespace-nowrap">C. Origen</th>
-                        <th class="whitespace-nowrap">C. Destino</th>
+                        <th>N.º guía</th>
+                        <th>Usuario creador</th>
+                        <th>Origen</th>
+                        <th>Destino</th>
                         <th>Remitente</th>
-                        <th class="whitespace-nowrap">F. Creación</th>
-                        <th class="text-right whitespace-nowrap">V. Guía</th>
-                        <th class="whitespace-nowrap">Estado</th>
-                        <th class="text-right whitespace-nowrap">Acciones</th>
+                        <th>Creación</th>
+                        <th>Valor</th>
+                        <th>Estado</th>
+                        <th class="actions-heading">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($guias as $guia)
                         <tr wire:key="guia-row-{{ $guia->id_cabecera }}">
-                            <td class="font-semibold tabular-nums whitespace-nowrap">{{ $guia->num_guia }}</td>
+                            <td><strong>{{ $guia->num_guia }}</strong></td>
                             <td>{{ $guia->usuario?->name ?? '—' }}</td>
-                            <td class="whitespace-nowrap">{{ $guia->ciudad_origen }}</td>
-                            <td class="whitespace-nowrap">{{ $guia->ciudad_destino }}</td>
+                            <td>{{ $guia->origen_completo }}</td>
+                            <td>{{ $guia->ciudad_destino }}</td>
                             <td>{{ $guia->nom_remitente }}</td>
-                            <td class="tabular-nums whitespace-nowrap">{{ $guia->created_at }}</td>
-                            <td class="text-right font-semibold tabular-nums whitespace-nowrap">${{ number_format((float) $guia->valor_guia, 2) }}</td>
-                            <td class="whitespace-nowrap">
+                            <td>{{ $guia->created_at?->format('d/m/Y H:i') }}</td>
+                            <td>${{ number_format((float) $guia->valor_guia, 2) }}</td>
+                            <td>
                                 <span class="badge {{ ($guia->estatus_cobro ?? 'Pendiente') === 'Cancelado' ? 'active' : 'security' }}">
                                     {{ $guia->estatus_cobro ?? 'Pendiente' }}
                                 </span>
@@ -59,7 +60,7 @@
                                     <span class="badge">Anulada</span>
                                 @endif
                             </td>
-                            <td class="whitespace-nowrap">
+                            <td>
                                 <div class="row-actions">
                                     @can('cajas.gestionar')
                                         <button type="button" wire:click="abrirEdicion({{ $guia->id_cabecera }})" class="text-button">
@@ -374,7 +375,7 @@
                                 <thead>
                                     <tr>
                                         <th>Num. Guía</th>
-                                        <th>Ciudad Origen</th>
+                                        <th>Origen</th>
                                         <th>Ciudad Destino</th>
                                         <th>Remitente</th>
                                         <th>Fecha de Emisión</th>
@@ -385,7 +386,7 @@
                                     @forelse ($guiasCajaDia as $guia)
                                         <tr wire:key="caja-dia-{{ $guia->id_cabecera }}">
                                             <td class="font-semibold tabular-nums">{{ $guia->num_guia }}</td>
-                                            <td>{{ $guia->ciudad_origen }}</td>
+                                            <td>{{ $guia->origen_completo }}</td>
                                             <td>{{ $guia->ciudad_destino }}</td>
                                             <td>{{ $guia->nom_remitente }}</td>
                                             <td class="tabular-nums">{{ $guia->fecha_emision }}</td>

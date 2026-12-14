@@ -26,7 +26,7 @@
             <tr>
                 <th>Guía</th>
                 <th>Fecha</th>
-                <th>Origen</th>
+                <th>Agencia origen</th>
                 <th>Destino</th>
                 <th>Cliente / remitente</th>
                 <th>Destinatario</th>
@@ -42,7 +42,7 @@
                 <tr>
                     <td>{{ $guide->num_guia }}</td>
                     <td>{{ $guide->fecha_emision?->format('d/m/Y') }}</td>
-                    <td>{{ $guide->ciudad_origen }}</td>
+                    <td>{{ $guide->agencia_origen }}</td>
                     <td>{{ $guide->ciudad_destino }}</td>
                     <td>{{ $guide->persona?->nombre ?? $guide->nom_remitente }}</td>
                     <td>{{ $guide->nom_destinatario }}</td>

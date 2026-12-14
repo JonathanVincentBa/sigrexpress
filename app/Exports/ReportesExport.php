@@ -35,7 +35,7 @@ class ReportesExport implements FromQuery, WithHeadings, WithMapping, WithSheetP
         return [
             'Número de guía',
             'Fecha de emisión',
-            'Ciudad de origen',
+            'Agencia de origen',
             'Ciudad de destino',
             'Cliente / remitente',
             'Destinatario',
@@ -59,7 +59,7 @@ class ReportesExport implements FromQuery, WithHeadings, WithMapping, WithSheetP
         return [
             $row->num_guia,
             $row->fecha_emision?->format('d/m/Y H:i') ?? '',
-            $row->ciudad_origen,
+            $row->agencia_origen,
             $row->ciudad_destino,
             data_get($row, 'persona.nombre') ?? $row->nom_remitente,
             $row->nom_destinatario,

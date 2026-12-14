@@ -395,7 +395,11 @@ class CajaManager extends Component
 
         $guiasQuery = Cabecera::query()
             ->withoutGlobalScope(AssignedBranchScope::class)
-            ->with(['usuario', 'persona']);
+            ->with([
+                'usuario',
+                'persona',
+                'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
+            ]);
 
         if (! $isPrivileged) {
             if ($user?->id_sucursal !== null) {

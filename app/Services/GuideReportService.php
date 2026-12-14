@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Cabecera;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -170,6 +171,9 @@ class GuideReportService
             'c.num_guia',
             'c.fecha_emision',
             'c.ciudad_origen',
+            's.nombre as agencia_origen',
+            'cs.descripcion as ciudad_agencia',
+            DB::raw("COALESCE(NULLIF(s.nombre, ''), c.ciudad_origen) as origen_reporte"),
             'c.ciudad_destino',
             'c.nom_remitente',
             'c.nom_destinatario',
@@ -186,6 +190,8 @@ class GuideReportService
                 'c.num_guia',
                 'c.fecha_emision',
                 'c.ciudad_origen',
+                's.nombre',
+                'cs.descripcion',
                 'c.ciudad_destino',
                 'c.nom_remitente',
                 'c.nom_destinatario',
@@ -198,13 +204,21 @@ class GuideReportService
             ])
             ->orderBy('c.fecha_emision', 'asc')
             ->orderBy('c.id_cabecera', 'asc')
-            ->get();
+            ->get()
+            ->each(function (object $guia): void {
+                $guia->origen_completo = Cabecera::formatearOrigen(
+                    $guia->agencia_origen,
+                    $guia->ciudad_origen ?: $guia->ciudad_agencia,
+                );
+            });
 
         // Resumen agrupado por ruta (para manifiestos)
-        $resumenRutas = $guias->groupBy(fn ($item) => $item->ciudad_origen.'|'.$item->ciudad_destino)
+        $resumenRutas = $guias->groupBy(fn ($item) => $item->origen_reporte.'|'.$item->ciudad_destino)
             ->map(function (Collection $grupo) {
                 return (object) [
                     'ciudad_origen' => $grupo->first()->ciudad_origen,
+                    'agencia_origen' => $grupo->first()->agencia_origen,
+                    'origen_reporte' => $grupo->first()->origen_reporte,
                     'ciudad_destino' => $grupo->first()->ciudad_destino,
                     'total_guias' => $grupo->count(),
                     'total_bultos' => $grupo->sum('cantidad'),

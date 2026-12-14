@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Scopes\AssignedBranchScope;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -119,6 +120,48 @@ class Cabecera extends Model
             'valor_guia' => 'decimal:2',
             'prima' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Agencia desde la que se emitió la guía; en registros históricos sin sucursal usa la ciudad de origen.
+     *
+     * @return Attribute<string, never>
+     */
+    protected function agenciaOrigen(): Attribute
+    {
+        return Attribute::get(function (): string {
+            $agencia = trim((string) $this->sucursal?->nombre);
+
+            return $agencia !== '' ? $agencia : trim((string) $this->ciudad_origen);
+        });
+    }
+
+    /**
+     * Texto "Agencia - Ciudad" para las grillas, sin duplicar valores idénticos ni guiones sueltos.
+     *
+     * @return Attribute<string, never>
+     */
+    protected function origenCompleto(): Attribute
+    {
+        return Attribute::get(fn (): string => self::formatearOrigen(
+            $this->sucursal?->nombre,
+            $this->ciudad_origen ?: $this->sucursal?->ciudad?->descripcion,
+        ));
+    }
+
+    /**
+     * Combina agencia y ciudad como "Agencia - Ciudad" sin duplicar valores idénticos ni dejar guiones sueltos.
+     */
+    public static function formatearOrigen(?string $agencia, ?string $ciudad): string
+    {
+        $agencia = trim((string) $agencia);
+        $ciudad = trim((string) $ciudad);
+
+        if ($agencia === '' || mb_strtoupper($agencia) === mb_strtoupper($ciudad)) {
+            return $ciudad !== '' ? $ciudad : $agencia;
+        }
+
+        return $ciudad === '' ? $agencia : "{$agencia} - {$ciudad}";
     }
 
     /**

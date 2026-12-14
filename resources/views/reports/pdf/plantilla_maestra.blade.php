@@ -36,7 +36,7 @@
                 <tr>
                     <th>N.º Guía</th>
                     <th>Fecha</th>
-                    <th>Origen</th>
+                    <th>Agencia origen</th>
                     <th>Destino</th>
                     <th>Remitente</th>
                     <th>Destinatario</th>
@@ -63,7 +63,7 @@
                     <tr>
                         <th>N.º Guía</th>
                         <th>Fecha</th>
-                        <th>Origen</th>
+                        <th>Agencia origen</th>
                         <th>Destino</th>
                         <th>Remitente</th>
                         <th>Destinatario</th>
@@ -82,7 +82,7 @@
                         <tr>
                             <td><strong>{{ $guia->num_guia }}</strong></td>
                             <td>{{ \Carbon\Carbon::parse($guia->fecha_emision)->format('d/m/Y') }}</td>
-                            <td>{{ $guia->ciudad_origen }}</td>
+                            <td>{{ $guia->origen_reporte }}</td>
                             <td>{{ $guia->ciudad_destino }}</td>
                             <td>{{ $guia->nom_remitente }}</td>
                             <td>{{ $guia->nom_destinatario }}</td>
@@ -116,7 +116,7 @@
             <table>
                 <thead>
                     <tr>
-                        <th>Origen</th>
+                        <th>Agencia origen</th>
                         <th>Destino</th>
                         <th class="text-center">Guías</th>
                         <th class="text-center">Bultos</th>
@@ -126,7 +126,7 @@
                 <tbody>
                     @foreach($resumenRutas as $ruta)
                         <tr>
-                            <td>{{ $ruta->ciudad_origen }}</td>
+                            <td>{{ $ruta->origen_reporte }}</td>
                             <td>{{ $ruta->ciudad_destino }}</td>
                             <td class="text-center">{{ $ruta->total_guias }}</td>
                             <td class="text-center">{{ $ruta->total_bultos }}</td>
