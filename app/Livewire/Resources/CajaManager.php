@@ -10,6 +10,7 @@ use App\Models\FormasPago;
 use App\Models\Persona;
 use App\Models\Scopes\AssignedBranchScope;
 use App\Models\User;
+use App\Services\GuideReportService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -412,25 +413,13 @@ class CajaManager extends Component
             });
         }
 
-        $cajaDiaQuery = Cabecera::query()
-            ->withoutGlobalScope(AssignedBranchScope::class)
-            ->where('estado', '1')
-            ->whereDate('fecha_cancelacion', $fechaActiva);
-
-        if (! $isPrivileged && $user) {
-            $cajaDiaQuery->where('id_users_update', $user->id);
-            if ($user->id_sucursal !== null) {
-                $cajaDiaQuery->where('id_sucursal', $user->id_sucursal);
-            } else {
-                $cajaDiaQuery->whereRaw('1 = 0');
-            }
-        } elseif ($user) {
-            $targetUserId = $this->usuarioAdmin !== '' ? (int) $this->usuarioAdmin : (int) $user->id;
-            $cajaDiaQuery->where('id_users_update', $targetUserId);
-        }
-
-        $guiasCajaDia = (clone $cajaDiaQuery)->orderBy('fecha_cancelacion')->get();
-        $totalCajaDia = (float) $guiasCajaDia->sum(fn (Cabecera $g) => (float) $g->valor_guia);
+        $targetUserId = $isPrivileged && $this->usuarioAdmin !== '' ? (int) $this->usuarioAdmin : (int) $user?->id;
+        $cierre = app(GuideReportService::class)->obtenerCierreDiarioUsuario(
+            $targetUserId,
+            $fechaActiva,
+            $fechaActiva,
+            $isPrivileged ? null : $user?->id_sucursal,
+        );
 
         $userQuery = mb_strtolower(trim($this->usuarioAdminSearch));
         $filteredUsers = $isPrivileged
@@ -473,8 +462,8 @@ class CajaManager extends Component
                 ->orderByDesc('created_at')
                 ->orderByDesc('id_cabecera')
                 ->paginate(10),
-            'guiasCajaDia' => $guiasCajaDia,
-            'totalCajaDia' => $totalCajaDia,
+            'guiasCajaDia' => $cierre['guias'],
+            'totalCajaDia' => $cierre['total_valor'],
             'formasPago' => FormasPago::query()->where('estado', '1')->orderBy('descripcion')->get(),
             'filteredUsers' => $filteredUsers,
             'filteredPersonas' => $filteredPersonas,

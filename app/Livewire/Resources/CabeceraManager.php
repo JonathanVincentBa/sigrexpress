@@ -11,10 +11,12 @@ use App\Models\Empresa;
 use App\Models\FormasPago;
 use App\Models\MotivoTraslado;
 use App\Models\Persona;
+use App\Models\Scopes\AssignedBranchScope;
 use App\Models\Sucursal;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -63,6 +65,58 @@ class CabeceraManager extends Component
     public function updatedSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function updatedFormData(mixed $value, string $key): void
+    {
+        if ($key === 'id_sucursal' && ! $this->originIsRestricted()) {
+            $this->formData['ciudad_origen'] = $this->branchCity($value);
+        }
+
+        if ($key === 'ciudad_destino') {
+            $destinationCity = $this->branchCity($this->formData['id_sucursal_destino'] ?? null);
+            if ($destinationCity !== '' && mb_strtoupper($destinationCity) !== mb_strtoupper((string) $value)) {
+                $this->formData['id_sucursal_destino'] = '';
+            }
+        }
+
+        if ($key === 'id_sucursal_destino' && $value) {
+            $this->formData['ciudad_destino'] = $this->branchCity($value);
+        }
+
+        if ($key === 'id_forma_pago') {
+            $this->formData['banco'] = '';
+            $this->formData['numero_comprobante'] = '';
+        }
+    }
+
+    private function branchCity(mixed $branchId): string
+    {
+        if (! $branchId) {
+            return '';
+        }
+
+        $branch = Sucursal::withoutGlobalScope(AssignedBranchScope::class)
+            ->with('ciudad')
+            ->find($branchId);
+
+        return $branch?->ciudad?->descripcion ?? '';
+    }
+
+    private function originIsRestricted(): bool
+    {
+        $user = $this->currentUser();
+
+        return $user !== null && ($user->isBranchRestricted() || (! $user->isAdministrator() && $user->hasRole('Secretaria')));
+    }
+
+    private function requiresBankDetails(?FormasPago $payment): bool
+    {
+        $description = Str::upper(Str::ascii($payment?->descripcion ?? ''));
+
+        return ! str_contains($description, 'PENDIENTE')
+            && ! str_contains($description, 'POR COBRAR')
+            && (str_contains($description, 'TRANSFERENCIA') || str_contains($description, 'DEPOSITO') || str_contains($description, 'DPTO'));
     }
 
     public function updatedClientSearch(): void
@@ -208,8 +262,26 @@ class CabeceraManager extends Component
         $currentUser = $this->currentUser();
         $currentUserId = Auth::id();
 
+        $destinationCity = trim((string) ($this->formData['ciudad_destino'] ?? ''));
         $this->formData = $this->normalizeTextValues($this->formData);
+        $this->formData['ciudad_destino'] = $destinationCity;
         $this->detalles = $this->normalizeTextValues($this->detalles);
+
+        if ($this->originIsRestricted()) {
+            $submittedBranch = (int) ($this->formData['id_sucursal'] ?? 0);
+            abort_if($submittedBranch && $submittedBranch !== (int) $currentUser->id_sucursal, 403);
+            $this->formData['id_sucursal'] = $currentUser->id_sucursal;
+        }
+
+        $this->formData['ciudad_origen'] = $this->branchCity($this->formData['id_sucursal'] ?? null);
+        $this->formData['id_sucursal_destino'] = ($this->formData['id_sucursal_destino'] ?? null) ?: null;
+        $paymentMethod = FormasPago::withTrashed()->find($this->formData['id_forma_pago'] ?? null);
+        $requiresBankDetails = $this->requiresBankDetails($paymentMethod);
+
+        if (! $requiresBankDetails) {
+            $this->formData['banco'] = null;
+            $this->formData['numero_comprobante'] = null;
+        }
 
         if (trim((string) ($this->formData['num_guia_trans'] ?? '')) === '') {
             $this->formData['num_guia_trans'] = null;
@@ -217,6 +289,9 @@ class CabeceraManager extends Component
 
         $validated = $this->validate([
             'formData.id_sucursal' => ['required', 'exists:sucursal,id_sucursal'],
+            'formData.id_sucursal_destino' => ['nullable', 'exists:sucursal,id_sucursal'],
+            'formData.banco' => [$requiresBankDetails ? 'required' : 'nullable', 'string', 'max:100'],
+            'formData.numero_comprobante' => [$requiresBankDetails ? 'required' : 'nullable', 'string', 'max:100'],
             'formData.id_motivo_traslado' => ['required', 'exists:motivo_traslado,id_motivo_traslado'],
             'formData.id_forma_pago' => ['required', 'exists:formas_pago,id_formas_pago'],
             'formData.id_persona' => [
@@ -259,8 +334,17 @@ class CabeceraManager extends Component
             'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
         ]);
 
-        DB::transaction(function () use ($validated, $currentUser, $currentUserId): void {
+        if (! empty($validated['formData']['id_sucursal_destino'])
+            && mb_strtoupper($this->branchCity($validated['formData']['id_sucursal_destino'])) !== mb_strtoupper($validated['formData']['ciudad_destino'])) {
+            $this->addError('formData.id_sucursal_destino', 'La agencia debe pertenecer a la ciudad de destino seleccionada.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($validated, $currentUser, $currentUserId, $requiresBankDetails, $paymentMethod): void {
             $guideData = $validated['formData'];
+            $guideData['ciudad_origen'] = mb_strtoupper($guideData['ciudad_origen']);
+            $guideData['ciudad_destino'] = mb_strtoupper($guideData['ciudad_destino']);
 
             $rawTrans = trim((string) ($guideData['num_guia_trans'] ?? ''));
             $guideData['num_guia_trans'] = $rawTrans !== '' ? (int) $rawTrans : null;
@@ -277,27 +361,19 @@ class CabeceraManager extends Component
 
             $recargo = ($guideData['recargo'] !== '' && $guideData['recargo'] !== null) ? (float) $guideData['recargo'] : 0.0;
             $prima = ($guideData['prima'] !== '' && $guideData['prima'] !== null) ? (float) $guideData['prima'] : 0.0;
-            $paymentMethod = FormasPago::withTrashed()->findOrFail((int) $guideData['id_forma_pago']);
 
             $guideData['flete'] = $calculatedFlete;
             $guideData['recargo'] = round($recargo, 2);
             $guideData['prima'] = round($prima, 2);
-            $guideData['estatus_cobro'] = str_contains(
+            $guideData['estatus_cobro'] = $requiresBankDetails || str_contains(
                 mb_strtoupper(trim($paymentMethod->descripcion)),
                 'EFECTIVO',
             )
                 ? 'Cancelado'
                 : 'Pendiente';
 
-            if ($currentUser?->isBranchRestricted()) {
-                $assignedBranch = (int) $currentUser->id_sucursal;
-                $submittedBranch = ! empty($guideData['id_sucursal']) ? (int) $guideData['id_sucursal'] : null;
-
-                if ($submittedBranch !== null && $submittedBranch !== $assignedBranch) {
-                    abort(403, 'No tienes autorización para operar en una sucursal distinta a la asignada.');
-                }
-
-                $guideData['id_sucursal'] = $assignedBranch;
+            if ($guideData['estatus_cobro'] === 'Pendiente') {
+                $guideData['fecha_cancelacion'] = null;
             }
 
             foreach (['fecha_recepcion', 'fecha_cancelacion'] as $dateField) {
@@ -307,7 +383,9 @@ class CabeceraManager extends Component
                 $calculatedFlete + $recargo + $prima,
                 2,
             );
-            $guideData['id_users'] = $currentUserId;
+            if (! $this->isEditing) {
+                $guideData['id_users'] = $currentUserId;
+            }
             $guideData['id_users_update'] = $this->isEditing ? $currentUserId : null;
 
             if ($this->isEditing) {
@@ -437,6 +515,15 @@ class CabeceraManager extends Component
                 ])
                 ->orderBy('id_sucursal')
                 ->get(),
+            'sucursalesDestino' => Sucursal::withoutGlobalScope(AssignedBranchScope::class)
+                ->with('ciudad')
+                ->when(! empty($this->formData['ciudad_destino']), fn ($query) => $query->whereHas(
+                    'ciudad',
+                    fn ($cityQuery) => $cityQuery->where('descripcion', $this->formData['ciudad_destino']),
+                ))
+                ->orderBy('nombre')
+                ->get(),
+            'requiresBankDetails' => $this->requiresBankDetails(FormasPago::withTrashed()->find($this->formData['id_forma_pago'] ?? null)),
             'motivos' => MotivoTraslado::query()->orderBy('descripcion')->get(),
             'formasPago' => FormasPago::query()->orderBy('descripcion')->get(),
             'ciudades' => Ciudad::query()->orderBy('descripcion')->get(),
@@ -462,16 +549,19 @@ class CabeceraManager extends Component
     private function defaultFormData(): array
     {
         $currentUser = $this->currentUser();
-        $defaultBranchId = $currentUser?->isBranchRestricted()
+        $defaultBranchId = $this->originIsRestricted()
             ? (string) $currentUser->id_sucursal
             : '';
 
         return [
             'id_sucursal' => $defaultBranchId,
+            'id_sucursal_destino' => '',
+            'banco' => '',
+            'numero_comprobante' => '',
             'id_motivo_traslado' => '',
             'id_forma_pago' => '',
             'id_persona' => '',
-            'ciudad_origen' => '',
+            'ciudad_origen' => $this->branchCity($defaultBranchId),
             'ciudad_destino' => '',
             'nom_remitente' => '',
             'dni_remitente' => '',
@@ -525,6 +615,12 @@ class CabeceraManager extends Component
 
         $this->selectedId = $guide->id_cabecera;
         $this->formData = $guide->only(array_keys($this->defaultFormData()));
+        foreach (['ciudad_origen', 'ciudad_destino'] as $field) {
+            $storedCity = mb_strtoupper((string) $this->formData[$field]);
+            $this->formData[$field] = Ciudad::query()->get(['descripcion'])
+                ->first(fn (Ciudad $city): bool => mb_strtoupper($city->descripcion) === $storedCity)?->descripcion
+                ?? $this->formData[$field];
+        }
         $this->formData['fecha_emision'] = $guide->fecha_emision->format('Y-m-d\TH:i');
         $this->formData['fecha_recepcion'] = $guide->fecha_recepcion?->format('Y-m-d\TH:i') ?? '';
         $this->formData['fecha_cancelacion'] = $guide->fecha_cancelacion?->format('Y-m-d\TH:i') ?? '';

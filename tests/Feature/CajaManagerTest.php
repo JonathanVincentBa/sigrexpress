@@ -11,6 +11,7 @@ use App\Models\MotivoTraslado;
 use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\User;
+use App\Services\GuideReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
@@ -329,7 +330,7 @@ it('generates the selected inactive user cash report for administrators', functi
     Pdf::expects('loadView')
         ->with('caja.reportes.usuario', Mockery::on(function (array $data) use ($inactiveUser, $guide): bool {
             return $data['usuario']->is($inactiveUser)
-                && $data['guias']->modelKeys() === [$guide->id_cabecera]
+                && array_map('intval', $data['guias']->pluck('id_cabecera')->all()) === [(int) $guide->id_cabecera]
                 && (float) $data['total'] === (float) $guide->valor_guia;
         }))
         ->andReturn($pdf);
@@ -341,6 +342,57 @@ it('generates the selected inactive user cash report for administrators', functi
         ]))
         ->assertOk()
         ->assertHeader('content-type', 'application/pdf');
+});
+
+it('renders a daily cash PDF with the guide emission date', function () {
+    $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
+    $administrator = User::factory()->create();
+    assignCajaTestRole($administrator, 'Administrador');
+    $administrator->givePermissionTo([
+        cajaTestPermission('cajas.ver'),
+        cajaTestPermission('cajas.cerrar'),
+    ]);
+    $cashier = User::factory()->create();
+    [$guide] = createCajaTestGuide($cashier, 123456788);
+    $emissionDate = now('America/Guayaquil')->setTime(9, 15);
+    $guide->update(['fecha_emision' => $emissionDate]);
+    $date = $emissionDate->toDateString();
+    $report = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, $date, $date);
+
+    $this->view('caja.reportes.usuario', [
+        'usuario' => $cashier,
+        'fecha' => $date,
+        'guias' => $report['guias'],
+        'total' => $report['total_valor'],
+    ])->assertSee('123456788')
+        ->assertSee($emissionDate->format('Y-m-d H:i:s'));
+
+    $response = $this->actingAs($administrator)
+        ->get(route('caja.reportes.usuario', ['fecha' => $date, 'usuario' => $cashier->id]));
+
+    $response->assertOk()
+        ->assertHeader('content-type', 'application/pdf')
+        ->assertDownload('CajaUsuario.pdf');
+    expect($response->getContent())->toStartWith('%PDF-');
+});
+
+it('generates the managerial daily cash report', function () {
+    $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
+    $user = User::factory()->create();
+    $user->givePermissionTo(cajaTestPermission('reportes.ver'));
+    createCajaTestGuide($user, 123456787);
+    $date = now('America/Guayaquil')->toDateString();
+
+    $response = $this->actingAs($user)->post(route('reports.generar'), [
+        'tipo_reporte' => 'cierres_diarios',
+        'formato' => 'pdf',
+        'fecha_inicio' => $date,
+        'fecha_final' => $date,
+        'id_users' => $user->id,
+    ]);
+
+    $response->assertOk()->assertHeader('content-type', 'application/pdf');
+    expect($response->getContent())->toStartWith('%PDF-');
 });
 
 it('prevents non-administrators from selecting another user for a cash report', function () {
@@ -448,7 +500,7 @@ it('denies cash reports to non-administrators without an assigned agency', funct
         ->assertForbidden();
 });
 
-it('generates the gerencial cash close for the logged-in user using the payment date', function () {
+it('generates the gerencial cash close for the logged-in user using the emission date and creator', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $cashier = User::factory()->create();
     $cashier->givePermissionTo(cajaTestPermission('reportes.ver'));
@@ -456,9 +508,9 @@ it('generates the gerencial cash close for the logged-in user using the payment 
     $today = now('America/Guayaquil')->toDateString();
 
     [$paidGuide] = createCajaTestGuide($cashier, 234567890);
-    $paidGuide->id_users_update = $cashier->id;
+    $paidGuide->id_users_update = $anotherUser->id;
     $paidGuide->estatus_cobro = 'Cancelado';
-    $paidGuide->fecha_cancelacion = now('America/Guayaquil')->setTime(9, 0);
+    $paidGuide->fecha_cancelacion = now('America/Guayaquil')->subDay();
     $paidGuide->updated_at = now('America/Guayaquil')->subDay();
     $paidGuide->save();
 
@@ -483,6 +535,77 @@ it('generates the gerencial cash close for the logged-in user using the payment 
         ->get(route('reports.cierre.usuario'))
         ->assertOk()
         ->assertHeader('content-type', 'application/pdf');
+});
+
+it('uses the same emission-date and creator based closing in the service, preview and both PDFs', function () {
+    $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
+    $today = now('America/Guayaquil')->toDateString();
+    $cashier = User::factory()->create();
+    $other = User::factory()->create();
+    $cashier->givePermissionTo([cajaTestPermission('cajas.ver'), cajaTestPermission('cajas.cerrar'), cajaTestPermission('reportes.ver')]);
+    [$included] = createCajaTestGuide($cashier, 123450001);
+    $cashier->update(['id_sucursal' => $included->id_sucursal]);
+    $included->update(['id_users_update' => $other->id, 'fecha_cancelacion' => now()->subDay()]);
+
+    foreach ([
+        ['num_guia' => 123450002, 'id_users' => $other->id, 'id_users_update' => $cashier->id],
+        ['num_guia' => 123450003, 'estado' => '0'],
+        ['num_guia' => 123450004, 'fecha_emision' => now()->subDay()],
+    ] as $values) {
+        $excluded = $included->replicate();
+        $excluded->fill($values)->save();
+    }
+    $otherPayment = FormasPago::query()->create(['descripcion' => 'AL COBRO', 'estado' => '1']);
+    $excludedPayment = $included->replicate();
+    $excludedPayment->fill(['num_guia' => 123450005, 'id_forma_pago' => $otherPayment->id_formas_pago])->save();
+
+    $matches = fn ($guides) => $guides->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera];
+    $service = app(GuideReportService::class);
+    $direct = $service->obtenerCierreDiarioUsuario($cashier->id, $today, $today);
+    $report = $service->obtenerDatos('cierres_diarios', ['id_users' => $cashier->id, 'fecha_inicio' => $today, 'fecha_final' => $today]);
+    expect($matches($direct['guias']))->toBeTrue()
+        ->and($matches($report['guias']))->toBeTrue()
+        ->and((float) $direct['total_valor'])->toBe(2.46)
+        ->and((int) $direct['total_bultos'])->toBe(2);
+
+    $this->actingAs($cashier);
+    Livewire::test(CajaManager::class)
+        ->call('cambiarVista', 'crear')
+        ->assertViewHas('guiasCajaDia', $matches)
+        ->assertViewHas('totalCajaDia', fn ($total) => (float) $total === 2.46);
+
+    Pdf::expects('loadView')
+        ->with('caja.reportes.usuario', Mockery::on(fn ($data) => $matches($data['guias']) && (float) $data['total'] === 2.46))
+        ->andReturn(cajaTestPdfResponse());
+    $this->get(route('caja.reportes.usuario', ['fecha' => $today]))->assertOk();
+
+    Pdf::expects('loadView')
+        ->with('reports.pdf.cierre_usuario', Mockery::on(fn ($data) => $matches($data['guias']) && (float) $data['total'] === 2.46))
+        ->andReturn(cajaTestPdfResponse(false));
+    $this->get(route('reports.cierre.usuario'))->assertOk();
+});
+
+it('limits daily cash closures to the cashier branch', function () {
+    $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
+    $today = now('America/Guayaquil')->toDateString();
+    $cashier = User::factory()->create();
+
+    [$included] = createCajaTestGuide($cashier, 123450011);
+    [$excluded] = createCajaTestGuide($cashier, 123450012);
+
+    $service = app(GuideReportService::class);
+    $closing = $service->obtenerCierreDiarioUsuario(
+        $cashier->id,
+        $today,
+        $today,
+        (int) $included->id_sucursal,
+    );
+
+    expect($closing['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([(int) $included->id_cabecera])
+        ->and((int) $closing['guias']->count())->toBe(1)
+        ->and((float) $closing['total_valor'])->toBe((float) $included->valor_guia)
+        ->and((int) $excluded->id_sucursal)->not->toBe((int) $included->id_sucursal);
 });
 
 it('updates a guide and recalculates its detail and cash totals', function () {

@@ -5,13 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Cabecera;
 use App\Models\Scopes\AssignedBranchScope;
 use App\Models\User;
+use App\Services\GuideReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 class CajaReportController extends Controller
 {
-    public function usuarioPdf(Request $request): Response
+    public function usuarioPdf(Request $request, GuideReportService $reportService): Response
     {
         /** @var User $actor */
         $actor = $request->user();
@@ -34,28 +35,17 @@ class CajaReportController extends Controller
             ? User::query()->findOrFail((int) $requestedUserId)
             : $actor;
 
-        $query = Cabecera::query()
-            ->withoutGlobalScope(AssignedBranchScope::class)
-            ->with([
-                'persona',
-                'sucursal' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class),
-                'formaPago',
-            ])
-            ->where('estado', '1')
-            ->where('id_users_update', $targetUser->id)
-            ->whereDate('fecha_cancelacion', $validated['fecha']);
-
-        if ($actor->isBranchRestricted() && ! empty($actor->id_sucursal)) {
-            $query->where('id_sucursal', $actor->id_sucursal);
-        }
-
-        $guias = $query->orderBy('fecha_cancelacion')->orderBy('id_cabecera')->get();
-        $total = (float) $guias->sum(fn (Cabecera $g) => (float) $g->valor_guia);
+        $datos = $reportService->obtenerCierreDiarioUsuario(
+            (int) $targetUser->id,
+            $validated['fecha'],
+            $validated['fecha'],
+            $actor->isBranchRestricted() ? $actor->id_sucursal : null,
+        );
 
         return Pdf::loadView('caja.reportes.usuario', [
             'usuario' => $targetUser,
-            'guias' => $guias,
-            'total' => $total,
+            'guias' => $datos['guias'],
+            'total' => $datos['total_valor'],
             'fecha' => $validated['fecha'],
         ])->setPaper('a4', 'portrait')->download('CajaUsuario.pdf');
     }

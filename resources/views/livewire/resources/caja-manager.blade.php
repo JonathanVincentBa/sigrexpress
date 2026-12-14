@@ -377,7 +377,7 @@
                                         <th>Ciudad Origen</th>
                                         <th>Ciudad Destino</th>
                                         <th>Remitente</th>
-                                        <th>Fecha de Creación</th>
+                                        <th>Fecha de Emisión</th>
                                         <th class="text-right">Valor de la Guía</th>
                                     </tr>
                                 </thead>
@@ -388,15 +388,15 @@
                                             <td>{{ $guia->ciudad_origen }}</td>
                                             <td>{{ $guia->ciudad_destino }}</td>
                                             <td>{{ $guia->nom_remitente }}</td>
-                                            <td class="tabular-nums">{{ $guia->created_at }}</td>
+                                            <td class="tabular-nums">{{ $guia->fecha_emision }}</td>
                                             <td class="text-right font-semibold tabular-nums">${{ number_format((float) $guia->valor_guia, 2) }}</td>
                                         </tr>
                                     @empty
                                         <tr>
                                             <td colspan="6">
                                                 <div class="empty-state">
-                                                    <strong>Sin guías cobradas en la fecha</strong>
-                                                    <span>Las guías pagadas por el usuario en la fecha seleccionada aparecerán aquí.</span>
+                                                    <strong>Sin guías emitidas en la fecha</strong>
+                                                    <span>Las guías en efectivo emitidas por el usuario aparecerán aquí.</span>
                                                 </div>
                                             </td>
                                         </tr>

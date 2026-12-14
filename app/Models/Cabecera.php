@@ -53,6 +53,9 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'id_sucursal',
+    'id_sucursal_destino',
+    'banco',
+    'numero_comprobante',
     'id_motivo_traslado',
     'id_forma_pago',
     'id_users',
@@ -124,6 +127,14 @@ class Cabecera extends Model
     public function sucursal(): BelongsTo
     {
         return $this->belongsTo(Sucursal::class, 'id_sucursal', 'id_sucursal');
+    }
+
+    /**
+     * @return BelongsTo<Sucursal, $this>
+     */
+    public function sucursalDestino(): BelongsTo
+    {
+        return $this->belongsTo(Sucursal::class, 'id_sucursal_destino', 'id_sucursal');
     }
 
     /**

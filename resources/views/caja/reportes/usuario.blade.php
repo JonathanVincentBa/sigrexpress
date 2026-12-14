@@ -26,7 +26,7 @@
                     <th>Ciudad Origen</th>
                     <th>Ciudad destino</th>
                     <th style="width: 15%;">Nombre de Remitente</th>
-                    <th style="width: 15%;">Fecha de Creacion</th>
+                    <th style="width: 15%;">Fecha de Emisión</th>
                     <th>Valor de la Guia</th>
                 </tr>
             </thead>
@@ -37,7 +37,7 @@
                         <td>{{ $guia->ciudad_origen }}</td>
                         <td>{{ $guia->ciudad_destino }}</td>
                         <td style="width: 15%;">{{ $guia->nom_remitente }}</td>
-                        <td style="width: 15%;">{{ $guia->created_at }}</td>
+                        <td style="width: 15%;">{{ $guia->fecha_emision }}</td>
                         <td class="text-right">{{ number_format((float) $guia->valor_guia, 2) }}</td>
                     </tr>
                 @endforeach

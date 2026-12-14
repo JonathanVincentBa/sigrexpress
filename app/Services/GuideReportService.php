@@ -12,6 +12,34 @@ class GuideReportService
      */
     public function obtenerDatos(string $tipo, array $filtros): array
     {
+        if ($tipo === 'cierres_diarios') {
+            return $this->obtenerCierreDiarioUsuario(
+                (int) ($filtros['id_users'] ?? 0),
+                $filtros['fecha_inicio'],
+                $filtros['fecha_final'],
+                isset($filtros['id_sucursal']) ? (int) $filtros['id_sucursal'] : null,
+            );
+        }
+
+        return $this->consultarDatos($tipo, $filtros);
+    }
+
+    public function obtenerCierreDiarioUsuario(
+        int $usuarioId,
+        string $fechaInicio,
+        string $fechaFinal,
+        ?int $sucursalId = null,
+    ): array {
+        return $this->consultarDatos('cierres_diarios', [
+            'id_users' => $usuarioId,
+            'fecha_inicio' => $fechaInicio,
+            'fecha_final' => $fechaFinal,
+            'id_sucursal' => $sucursalId,
+        ]);
+    }
+
+    private function consultarDatos(string $tipo, array $filtros): array
+    {
         $desde = $filtros['fecha_inicio'];
         $hasta = $filtros['fecha_final'];
         $remitente = $filtros['nom_remitente'] ?? null;
@@ -80,7 +108,7 @@ class GuideReportService
                 $query->where('c.nom_remitente', $remitente);
                 break;
 
-            // --- BLOQUE MANIFIESTOS Y VARIOS ---
+                // --- BLOQUE MANIFIESTOS Y VARIOS ---
             case 'manifiesto_destino':
                 $query->whereIn('c.ciudad_destino', (array) $ciudadesDestino);
                 break;
@@ -90,7 +118,7 @@ class GuideReportService
 
                 // Si se filtra por agencia/sucursal de origen, acotar también a su ciudad_origen
                 // cuando el nombre de la agencia corresponda a un punto específico (ej. Versalles)
-                if (!empty($sucursalFiltro)) {
+                if (! empty($sucursalFiltro)) {
                     $nombreSucursal = is_numeric($sucursalFiltro)
                         ? (string) DB::table('sucursal')->where('id_sucursal', (int) $sucursalFiltro)->value('nombre')
                         : (string) $sucursalFiltro;
@@ -114,6 +142,7 @@ class GuideReportService
                 break;
 
             case 'cierres_diarios':
+                $applySucursalFilter($query);
                 $query->where('c.id_users', $usuarioId)
                     ->where('c.id_forma_pago', 1);
                 break;
@@ -172,22 +201,22 @@ class GuideReportService
             ->get();
 
         // Resumen agrupado por ruta (para manifiestos)
-        $resumenRutas = $guias->groupBy(fn ($item) => $item->ciudad_origen . '|' . $item->ciudad_destino)
+        $resumenRutas = $guias->groupBy(fn ($item) => $item->ciudad_origen.'|'.$item->ciudad_destino)
             ->map(function (Collection $grupo) {
                 return (object) [
-                    'ciudad_origen'  => $grupo->first()->ciudad_origen,
+                    'ciudad_origen' => $grupo->first()->ciudad_origen,
                     'ciudad_destino' => $grupo->first()->ciudad_destino,
-                    'total_guias'    => $grupo->count(),
-                    'total_bultos'   => $grupo->sum('cantidad'),
-                    'total_valor'    => $grupo->sum('valor_guia'),
+                    'total_guias' => $grupo->count(),
+                    'total_bultos' => $grupo->sum('cantidad'),
+                    'total_valor' => $grupo->sum('valor_guia'),
                 ];
             })->values();
 
         return [
-            'guias'        => $guias,
-            'total_valor'  => $guias->sum('valor_guia'),
+            'guias' => $guias,
+            'total_valor' => $guias->sum('valor_guia'),
             'total_bultos' => $guias->sum('cantidad'),
-            'total_guias'  => $guias->count(),
+            'total_guias' => $guias->count(),
             'resumenRutas' => $resumenRutas,
         ];
     }

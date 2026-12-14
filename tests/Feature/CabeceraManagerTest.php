@@ -11,6 +11,7 @@ use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\User;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Role;
 
 /**
  * @return array{Sucursal, MotivoTraslado, FormasPago, Persona, Ciudad}
@@ -93,7 +94,8 @@ it('sets the guide payment status from the selected payment method', function (s
     'configured paid cash payment is immediately cancelled' => ['PAGADO/EFECTIVO', 'Cancelado'],
     'cash payment is immediately cancelled' => ['PAGO EFECTIVO', 'Cancelado'],
     'legacy cash payment is immediately cancelled' => ['Efectivo', 'Cancelado'],
-    'other payment methods remain pending' => ['TRANSFERENCIA', 'Pendiente'],
+    'other payment methods remain pending' => ['AL COBRO', 'Pendiente'],
+    'pending transfers remain pending' => ['TRANSFERENCIA PENDIENTE', 'Pendiente'],
 ]);
 
 it('renders each guide form section and its primary fields only once', function () {
@@ -115,4 +117,95 @@ it('renders each guide form section and its primary fields only once', function 
     expect(substr_count($html, 'id="guide-number"'))->toBe(1)
         ->and(substr_count($html, 'id="guide-transport-number"'))->toBe(1)
         ->and(substr_count($html, 'id="guide-client-search"'))->toBe(1);
+});
+
+it('synchronizes origin and optional destination agencies with their cities', function () {
+    [$branch, , , , $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $otherCity = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $otherBranch = $branch->replicate();
+    $otherBranch->fill(['nombre' => 'Cuenca', 'id_ciudad' => $otherCity->id_ciudad])->save();
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(CabeceraManager::class)
+        ->call('create')
+        ->set('formData.id_sucursal', $branch->id_sucursal)
+        ->assertSet('formData.ciudad_origen', $city->descripcion)
+        ->set('formData.id_sucursal_destino', $otherBranch->id_sucursal)
+        ->assertSet('formData.ciudad_destino', $otherCity->descripcion)
+        ->set('formData.ciudad_destino', $city->descripcion)
+        ->assertSet('formData.id_sucursal_destino', '')
+        ->assertViewHas('sucursalesDestino', fn ($branches) => $branches->contains('id_sucursal', $branch->id_sucursal) && ! $branches->contains('id_sucursal', $otherBranch->id_sucursal));
+});
+
+it('prevents a secretary from changing the assigned origin branch', function () {
+    [$branch, , , , $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $otherBranch = $branch->replicate();
+    $otherBranch->fill(['nombre' => 'Otra agencia'])->save();
+    $secretary = User::factory()->create(['id_sucursal' => $branch->id_sucursal]);
+    $secretary->assignRole(Role::findOrCreate('Secretaria', 'web'));
+    $this->actingAs($secretary);
+
+    Livewire::test(CabeceraManager::class)
+        ->call('create')
+        ->assertSet('formData.id_sucursal', (string) $branch->id_sucursal)
+        ->assertSet('formData.ciudad_origen', $city->descripcion)
+        ->set('formData.id_sucursal', $otherBranch->id_sucursal)
+        ->call('save')
+        ->assertForbidden();
+});
+
+it('requires and saves bank details for confirmed transfers and clears them for pending transfers', function () {
+    [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences('TRANSFERENCIA');
+    $pending = FormasPago::query()->create(['descripcion' => 'TRANSFERENCIA PENDIENTE', 'estado' => '1']);
+    $this->actingAs(User::factory()->create());
+
+    $component = Livewire::test(CabeceraManager::class)
+        ->call('create')
+        ->set('formData.num_guia', '1234567890')
+        ->set('formData.id_sucursal', $branch->id_sucursal)
+        ->set('formData.id_motivo_traslado', $reason->id_motivo_traslado)
+        ->set('formData.id_forma_pago', $payment->id_formas_pago)
+        ->set('formData.id_persona', $person->id_persona)
+        ->set('formData.ciudad_destino', $city->descripcion)
+        ->set('formData.nom_remitente', $person->nombre)
+        ->set('formData.dni_remitente', $person->num_dni)
+        ->set('formData.direccion_remitente', $person->direccion)
+        ->set('formData.fono_remitente', $person->telefono)
+        ->set('formData.nom_destinatario', 'Destinatario')
+        ->set('detalles.0.cantidad', 1)
+        ->set('detalles.0.descripcion', 'Paquete')
+        ->set('detalles.0.v_unitario', '10')
+        ->call('save')
+        ->assertHasErrors(['formData.banco', 'formData.numero_comprobante'])
+        ->set('formData.banco', 'BANCO PICHINCHA')
+        ->set('formData.numero_comprobante', '12345')
+        ->set('formData.id_forma_pago', $pending->id_formas_pago)
+        ->assertSet('formData.banco', '')
+        ->assertSet('formData.numero_comprobante', '')
+        ->set('formData.id_forma_pago', $payment->id_formas_pago)
+        ->set('formData.banco', 'BANCO PICHINCHA')
+        ->set('formData.numero_comprobante', '12345')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $guide = Cabecera::query()->sole();
+    expect($guide->estatus_cobro)->toBe('Cancelado')
+        ->and($guide->banco)->toBe('BANCO PICHINCHA')
+        ->and($guide->numero_comprobante)->toBe('12345');
+
+    $component->call('edit', $guide->id_cabecera)
+        ->set('formData.banco', '')
+        ->call('save')
+        ->assertHasErrors(['formData.banco'])
+        ->assertSet('formData.ciudad_destino', $city->descripcion)
+        ->set('formData.id_forma_pago', $pending->id_formas_pago)
+        ->set('formData.fecha_cancelacion', now()->format('Y-m-d\TH:i'))
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $guide->refresh();
+    expect($guide->estatus_cobro)->toBe('Pendiente')
+        ->and($guide->fecha_cancelacion)->toBeNull()
+        ->and($guide->banco)->toBeNull()
+        ->and($guide->numero_comprobante)->toBeNull();
 });

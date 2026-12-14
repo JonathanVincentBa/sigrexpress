@@ -106,10 +106,10 @@
                                 </div>
                                 <div class="field">
                                     <label for="guide-branch">Sucursal / Agencia *</label>
-                                    @if (auth()->user()?->isBranchRestricted())
+                                    @if (auth()->user()?->isBranchRestricted() || (auth()->user()?->hasRole('Secretaria') && ! auth()->user()?->isAdministrator()))
                                         <input type="text" class="control" value="{{ auth()->user()->sucursal?->nombre ?? 'Sucursal asignada' }}" disabled readonly style="background: #f8fafc;">
                                     @else
-                                        <x-searchable-select wire:model="formData.id_sucursal" id="guide-branch" class="control" :disabled="$isViewing">
+                                        <x-searchable-select wire:model.live="formData.id_sucursal" id="guide-branch" class="control" :disabled="$isViewing">
                                             <option value="">Selecciona una sucursal</option>
                                             @foreach ($sucursales as $sucursal)
                                                 <option value="{{ $sucursal->id_sucursal }}">{{ $sucursal->nombre }} · {{ $sucursal->ciudad?->descripcion ?? 'Ciudad no disponible' }}{{ $sucursal->estado === '1' ? '' : ' · Inactiva' }}</option>
@@ -130,7 +130,7 @@
                                 </div>
                                 <div class="field">
                                     <label for="guide-payment">Forma de pago *</label>
-                                    <x-searchable-select wire:model="formData.id_forma_pago" id="guide-payment" class="control" :disabled="$isViewing">
+                                    <x-searchable-select wire:model.live="formData.id_forma_pago" id="guide-payment" class="control" :disabled="$isViewing">
                                         <option value="">Selecciona una forma de pago</option>
                                         @foreach ($formasPago as $formaPago)
                                             <option value="{{ $formaPago->id_formas_pago }}">{{ $formaPago->descripcion }}{{ $formaPago->estado === '1' ? '' : ' · Inactiva' }}</option>
@@ -140,17 +140,12 @@
                                 </div>
                                 <div class="field">
                                     <label for="guide-origin">Ciudad de origen *</label>
-                                    <x-searchable-select wire:model="formData.ciudad_origen" id="guide-origin" class="control" :disabled="$isViewing">
-                                        <option value="">Selecciona una ciudad</option>
-                                        @foreach ($ciudades as $ciudad)
-                                            <option value="{{ $ciudad->descripcion }}">{{ $ciudad->descripcion }}{{ $ciudad->estado === '1' ? '' : ' · Inactiva' }}</option>
-                                        @endforeach
-                                    </x-searchable-select>
+                                    <input id="guide-origin" type="text" class="control" value="{{ $formData['ciudad_origen'] ?? '' }}" placeholder="Se asigna según la sucursal" readonly>
                                     @error('formData.ciudad_origen') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
                                     <label for="guide-destination">Ciudad de destino *</label>
-                                    <x-searchable-select wire:model="formData.ciudad_destino" id="guide-destination" class="control" :disabled="$isViewing">
+                                    <x-searchable-select wire:model.live="formData.ciudad_destino" id="guide-destination" class="control" :disabled="$isViewing">
                                         <option value="">Selecciona una ciudad</option>
                                         @foreach ($ciudades as $ciudad)
                                             <option value="{{ $ciudad->descripcion }}">{{ $ciudad->descripcion }}{{ $ciudad->estado === '1' ? '' : ' · Inactiva' }}</option>
@@ -158,6 +153,33 @@
                                     </x-searchable-select>
                                     @error('formData.ciudad_destino') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
+                                <div class="field">
+                                    <label for="guide-destination-branch">Agencia de destino (opcional)</label>
+                                    <x-searchable-select wire:model.live="formData.id_sucursal_destino" id="guide-destination-branch" class="control" :disabled="$isViewing">
+                                        <option value="">Selecciona una agencia</option>
+                                        @foreach ($sucursalesDestino as $sucursalDestino)
+                                            <option value="{{ $sucursalDestino->id_sucursal }}">{{ $sucursalDestino->nombre }} · {{ $sucursalDestino->ciudad?->descripcion }}</option>
+                                        @endforeach
+                                    </x-searchable-select>
+                                    @error('formData.id_sucursal_destino') <span class="field-error">{{ $message }}</span> @enderror
+                                </div>
+                                @if ($requiresBankDetails)
+                                    <div class="field">
+                                        <label for="guide-bank">Banco *</label>
+                                        <x-searchable-select wire:model="formData.banco" id="guide-bank" class="control" :disabled="$isViewing">
+                                            <option value="">Selecciona un banco</option>
+                                            @foreach (['Banco Pichincha', 'Banco Guayaquil', 'Produbanco', 'Banco del Pacífico', 'Banco Internacional', 'Banco Bolivariano', 'Cooperativa JEP', 'Cooperativa Jardín Azuayo', 'BanEcuador'] as $banco)
+                                                <option value="{{ mb_strtoupper($banco) }}">{{ $banco }}</option>
+                                            @endforeach
+                                        </x-searchable-select>
+                                        @error('formData.banco') <span class="field-error">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="field">
+                                        <label for="guide-voucher">Número de transacción / comprobante *</label>
+                                        <input wire:model="formData.numero_comprobante" id="guide-voucher" type="text" class="control" maxlength="100" placeholder="Ingresa el número de comprobante" @disabled($isViewing)>
+                                        @error('formData.numero_comprobante') <span class="field-error">{{ $message }}</span> @enderror
+                                    </div>
+                                @endif
                                 @if (auth()->user()?->isAdministrator())
                                     <div class="field">
                                         <label for="guide-state">Estado *</label>

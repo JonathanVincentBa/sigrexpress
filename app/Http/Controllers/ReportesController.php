@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ReporteGeneralExport;
+use App\Models\User;
 use App\Services\GuideReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -112,11 +113,17 @@ class ReportesController extends Controller
             'ciudad_origen' => 'nullable|string|max:100',
             'ciudad_destino' => 'nullable|array',
             'id_users' => 'nullable|integer',
+            'id_sucursal' => 'nullable|integer',
         ], [
             'fecha_final.after_or_equal' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
         ]);
 
         $tipo = $validated['tipo_reporte'];
+        $actor = Auth::user();
+        if ($tipo === 'cierres_diarios' && $actor instanceof User && $actor->isBranchRestricted()) {
+            $validated['id_sucursal'] = $actor->id_sucursal;
+        }
+
         $formato = $validated['formato'];
         $datos = $this->reportService->obtenerDatos($tipo, $validated);
 
@@ -164,20 +171,20 @@ class ReportesController extends Controller
         $usuarioId = $usuario->id;
         $hoy = now('America/Guayaquil')->toDateString();
 
-        $guias = DB::table('cabecera')
-            ->whereDate('fecha_cancelacion', $hoy)
-            ->where('id_users_update', $usuarioId)
-            ->where('estado', '1')
-            ->orderBy('num_guia', 'asc')
-            ->get();
-
-        $total = $guias->sum('valor_guia');
+        $datos = $this->reportService->obtenerCierreDiarioUsuario(
+            $usuarioId,
+            $hoy,
+            $hoy,
+            $usuario instanceof User && $usuario->isBranchRestricted()
+                ? $usuario->id_sucursal
+                : null,
+        );
 
         $pdf = Pdf::loadView('reports.pdf.cierre_usuario', [
             'usuario' => $usuario,
             'fecha' => $hoy,
-            'guias' => $guias,
-            'total' => $total,
+            'guias' => $datos['guias'],
+            'total' => $datos['total_valor'],
         ]);
 
         $nombreCierre = Str::slug('CierreCaja_'.($usuario->name ?? 'Usuario').'_'.$hoy, '_');
