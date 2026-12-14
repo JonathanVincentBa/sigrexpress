@@ -154,13 +154,19 @@
                                     @error('formData.ciudad_destino') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
-                                    <label for="guide-destination-branch">Agencia de destino (opcional)</label>
-                                    <x-searchable-select wire:model.live="formData.id_sucursal_destino" id="guide-destination-branch" class="control" :disabled="$isViewing">
-                                        <option value="">Selecciona una agencia</option>
-                                        @foreach ($sucursalesDestino as $sucursalDestino)
-                                            <option value="{{ $sucursalDestino->id_sucursal }}">{{ $sucursalDestino->nombre }} · {{ $sucursalDestino->ciudad?->descripcion }}</option>
-                                        @endforeach
-                                    </x-searchable-select>
+                                    @if ($sucursalesDestino->isNotEmpty())
+                                        <label for="guide-destination-branch">Agencia de destino (opcional)</label>
+                                        <x-searchable-select wire:model.live="formData.id_sucursal_destino" wire:key="destination-branch-{{ md5($formData['ciudad_destino']) }}" id="guide-destination-branch" class="control" :disabled="$isViewing">
+                                            <option value="">Selecciona una agencia</option>
+                                            @foreach ($sucursalesDestino as $sucursalDestino)
+                                                <option value="{{ $sucursalDestino->id_sucursal }}">{{ $sucursalDestino->nombre }} · {{ $sucursalDestino->ciudad?->descripcion }}</option>
+                                            @endforeach
+                                        </x-searchable-select>
+                                    @elseif (! empty($formData['ciudad_destino']))
+                                        <small class="muted">No hay agencias disponibles para esta ciudad.</small>
+                                    @else
+                                        <small class="muted">Selecciona primero una ciudad de destino.</small>
+                                    @endif
                                     @error('formData.id_sucursal_destino') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 @if ($requiresBankDetails)

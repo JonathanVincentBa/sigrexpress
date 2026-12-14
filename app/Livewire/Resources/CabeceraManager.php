@@ -80,10 +80,6 @@ class CabeceraManager extends Component
             }
         }
 
-        if ($key === 'id_sucursal_destino' && $value) {
-            $this->formData['ciudad_destino'] = $this->branchCity($value);
-        }
-
         if ($key === 'id_forma_pago') {
             $this->formData['banco'] = '';
             $this->formData['numero_comprobante'] = '';
@@ -399,6 +395,10 @@ class CabeceraManager extends Component
             }
 
             $guide->fill($guideData);
+            if (! $this->isEditing && in_array((int) $guide->id_forma_pago, [1, 4], true)) {
+                $guide->created_at = $guide->freshTimestamp();
+                $guide->fecha_cancelacion = $guide->created_at;
+            }
             $guide->save();
 
             $retainedDetailIds = [];
@@ -478,6 +478,7 @@ class CabeceraManager extends Component
             && empty($this->formData['id_persona'])
             && mb_strlen($clientSearchTerm) >= 2;
         $clientResults = collect();
+        $destinationCity = trim((string) ($this->formData['ciudad_destino'] ?? ''));
 
         if ($shouldSearchClients) {
             $clientResults = Persona::query()
@@ -515,14 +516,16 @@ class CabeceraManager extends Component
                 ])
                 ->orderBy('id_sucursal')
                 ->get(),
-            'sucursalesDestino' => Sucursal::withoutGlobalScope(AssignedBranchScope::class)
-                ->with('ciudad')
-                ->when(! empty($this->formData['ciudad_destino']), fn ($query) => $query->whereHas(
-                    'ciudad',
-                    fn ($cityQuery) => $cityQuery->where('descripcion', $this->formData['ciudad_destino']),
-                ))
-                ->orderBy('nombre')
-                ->get(),
+            'sucursalesDestino' => $destinationCity === ''
+                ? collect()
+                : Sucursal::withoutGlobalScope(AssignedBranchScope::class)
+                    ->with('ciudad')
+                    ->whereHas(
+                        'ciudad',
+                        fn ($cityQuery) => $cityQuery->where('descripcion', $destinationCity),
+                    )
+                    ->orderBy('nombre')
+                    ->get(),
             'requiresBankDetails' => $this->requiresBankDetails(FormasPago::withTrashed()->find($this->formData['id_forma_pago'] ?? null)),
             'motivos' => MotivoTraslado::query()->orderBy('descripcion')->get(),
             'formasPago' => FormasPago::query()->orderBy('descripcion')->get(),
