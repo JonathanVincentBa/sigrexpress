@@ -55,6 +55,9 @@
                                 <span class="badge {{ ($guia->estatus_cobro ?? 'Pendiente') === 'Cancelado' ? 'active' : 'security' }}">
                                     {{ $guia->estatus_cobro ?? 'Pendiente' }}
                                 </span>
+                                @if ($guia->estado !== '1')
+                                    <span class="badge">Anulada</span>
+                                @endif
                             </td>
                             <td class="whitespace-nowrap">
                                 <div class="row-actions">
@@ -64,9 +67,11 @@
                                         </button>
                                     @endcan
                                     @can('cajas.cerrar')
+                                        @if ($guia->estado === '1' && ($guia->estatus_cobro ?? 'Pendiente') === 'Pendiente')
                                         <button type="button" wire:click="solicitarPago({{ $guia->id_cabecera }})" class="text-button danger">
                                             Pagar
                                         </button>
+                                        @endif
                                     @endcan
                                 </div>
                             </td>

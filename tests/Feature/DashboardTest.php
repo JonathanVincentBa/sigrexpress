@@ -13,7 +13,9 @@ test('authenticated users can visit the dashboard', function () {
     $this->actingAs($user);
 
     $response = $this->get(route('dashboard'));
-    $response->assertOk();
+    $response->assertOk()
+        ->assertSee('<link rel="icon" type="image/x-icon" href="'.asset('favicon.ico').'?v=', false)
+        ->assertDontSee('favicon.svg');
 });
 
 test('dashboard shows branch names and keeps historical guides without a branch separate', function () {

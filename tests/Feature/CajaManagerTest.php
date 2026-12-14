@@ -204,7 +204,7 @@ it('forbids generating another user cash report without caja management permissi
         ->assertForbidden();
 });
 
-it('shows administrators pending guides from every agency without date limits', function (string $roleName) {
+it('shows administrators guides of every status from every agency without date limits', function (string $roleName) {
     $administrator = User::factory()->create();
     assignCajaTestRole($administrator, $roleName);
     $creator = User::factory()->create();
@@ -224,18 +224,25 @@ it('shows administrators pending guides from every agency without date limits', 
     );
     $cancelledGuide->update(['estatus_cobro' => 'Cancelado']);
 
+    [$annulledGuide] = createCajaTestGuide($creator, 444444444, Sucursal::query()->findOrFail($olderGuide->id_sucursal));
+    $annulledGuide->update(['estado' => '0', 'estatus_cobro' => 'Cancelado']);
+
     $this->actingAs($administrator);
 
     Livewire::test(CajaManager::class)
         ->assertSee('111111111')
         ->assertSee('222222222')
-        ->assertDontSee('333333333');
+        ->assertSee('333333333')
+        ->assertSee('444444444')
+        ->assertSee('Anulada')
+        ->assertDontSee('wire:click="solicitarPago('.$cancelledGuide->id_cabecera.')"')
+        ->assertDontSee('wire:click="solicitarPago('.$annulledGuide->id_cabecera.')"');
 })->with([
     'Administrador' => ['Administrador'],
     'Super Admin' => ['Super Admin'],
 ]);
 
-it('shows secretaries all pending guides from their agency and no other agency guides', function () {
+it('shows secretaries guides of every status from their agency and no other agency guides', function () {
     $secretary = User::factory()->create();
     assignCajaTestRole($secretary, 'Secretaria');
     $firstCreator = User::factory()->create();
@@ -253,6 +260,9 @@ it('shows secretaries all pending guides from their agency and no other agency g
     [$cancelledAgencyGuide] = createCajaTestGuide($firstCreator, 666666666, $agencyBranch);
     $cancelledAgencyGuide->update(['estatus_cobro' => 'Cancelado']);
 
+    [$annulledAgencyGuide] = createCajaTestGuide($secondCreator, 888888888, $agencyBranch);
+    $annulledAgencyGuide->update(['estado' => '0', 'estatus_cobro' => 'Cancelado']);
+
     [$otherAgencyGuide] = createCajaTestGuide(User::factory()->create(), 777777777);
     $otherAgencyGuide->update(['estatus_cobro' => 'Pendiente']);
 
@@ -267,7 +277,8 @@ it('shows secretaries all pending guides from their agency and no other agency g
     Livewire::test(CajaManager::class)
         ->assertSee('444444444')
         ->assertSee('555555555')
-        ->assertDontSee('666666666')
+        ->assertSee('666666666')
+        ->assertSee('888888888')
         ->assertDontSee('777777777');
 });
 
@@ -350,7 +361,7 @@ it('prevents non-administrators from selecting another user for a cash report', 
         ->assertForbidden();
 });
 
-it('does not show pending guides to non-administrators without an assigned agency', function () {
+it('does not show guides to non-administrators without an assigned agency', function () {
     $cashier = User::factory()->create();
     $cashier->givePermissionTo(cajaTestPermission('cajas.ver'));
     [$guide] = createCajaTestGuide(User::factory()->create(), 888888888);
@@ -362,7 +373,31 @@ it('does not show pending guides to non-administrators without an assigned agenc
         ->assertDontSee('888888888');
 });
 
-it('lists pending guides newest first with ten guides per page', function () {
+it('does not register payment again for a cancelled guide', function () {
+    $cashier = User::factory()->create();
+    $cashier->givePermissionTo(cajaTestPermission('cajas.cerrar'));
+    [$guide] = createCajaTestGuide($cashier, 889999999);
+    $previousUpdater = User::factory()->create();
+    $guide->update([
+        'estatus_cobro' => 'Cancelado',
+        'fecha_cancelacion' => now('America/Guayaquil')->subDay(),
+        'id_users_update' => $previousUpdater->id,
+    ]);
+
+    $this->actingAs($cashier);
+
+    Livewire::test(CajaManager::class)
+        ->call('solicitarPago', $guide->id_cabecera)
+        ->call('confirmarPagoGuia')
+        ->assertSet('confirmingPayId', null);
+
+    $guide->refresh();
+
+    expect($guide->estatus_cobro)->toBe('Cancelado')
+        ->and($guide->id_users_update)->toBe($previousUpdater->id);
+});
+
+it('lists guides of every status newest first with ten guides per page', function () {
     $cashier = User::factory()->create();
     [$newestGuide] = createCajaTestGuide($cashier, 900000001);
     $branchId = $newestGuide->id_sucursal;

@@ -213,6 +213,13 @@ class CajaManager extends Component
             return;
         }
 
+        if ($cabecera->estado !== '1' || $cabecera->estatus_cobro !== 'Pendiente') {
+            $this->confirmingPayId = null;
+            $this->alertError('No se puede registrar el pago', 'La guía ya está cancelada o no está activa.');
+
+            return;
+        }
+
         $cabecera->update([
             'id_users_update' => $user->id,
             'estatus_cobro' => 'Cancelado',
@@ -385,22 +392,20 @@ class CajaManager extends Component
         $search = trim($this->searchText);
         $fechaActiva = $this->fechaCaja ?: now('America/Guayaquil')->toDateString();
 
-        $guiasPendientesQuery = Cabecera::query()
+        $guiasQuery = Cabecera::query()
             ->withoutGlobalScope(AssignedBranchScope::class)
-            ->with(['usuario', 'persona'])
-            ->where('estado', '1')
-            ->where('estatus_cobro', 'Pendiente');
+            ->with(['usuario', 'persona']);
 
         if (! $isPrivileged) {
             if ($user?->id_sucursal !== null) {
-                $guiasPendientesQuery->where('id_sucursal', $user->id_sucursal);
+                $guiasQuery->where('id_sucursal', $user->id_sucursal);
             } else {
-                $guiasPendientesQuery->whereRaw('1 = 0');
+                $guiasQuery->whereRaw('1 = 0');
             }
         }
 
         if ($search !== '') {
-            $guiasPendientesQuery->where(function ($q) use ($search): void {
+            $guiasQuery->where(function ($q) use ($search): void {
                 $q->where('num_guia', 'like', "%{$search}%")
                     ->orWhere('nom_remitente', 'like', "%{$search}%")
                     ->orWhere('nom_destinatario', 'like', "%{$search}%");
@@ -464,7 +469,7 @@ class CajaManager extends Component
             : collect();
 
         return view('livewire.resources.caja-manager', [
-            'guias' => $guiasPendientesQuery
+            'guias' => $guiasQuery
                 ->orderByDesc('created_at')
                 ->orderByDesc('id_cabecera')
                 ->paginate(10),
