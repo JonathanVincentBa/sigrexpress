@@ -401,7 +401,9 @@ class CajaManager extends Component
                 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
             ]);
 
-        if (! $isPrivileged) {
+        $canSeeAllGuides = $isPrivileged || ($user?->hasRole('Secretaria') ?? false);
+
+        if (! $canSeeAllGuides) {
             if ($user?->id_sucursal !== null) {
                 $guiasQuery->where('id_sucursal', $user->id_sucursal);
             } else {

@@ -110,7 +110,8 @@ class ReportesController extends Controller
             'fecha_inicio' => 'required|date',
             'fecha_final' => 'required|date|after_or_equal:fecha_inicio',
             'nom_remitente' => 'nullable|string|max:150',
-            'ciudad_origen' => 'nullable|string|max:100',
+            'ciudad_origen' => 'nullable',
+            'ciudad_origen.*' => 'string|max:100',
             'ciudad_destino' => 'nullable|array',
             'id_users' => 'nullable|integer',
             'id_sucursal' => 'nullable|integer',
@@ -119,6 +120,8 @@ class ReportesController extends Controller
         ]);
 
         $tipo = $validated['tipo_reporte'];
+        $validated['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
+        $validated['ciudad_destino'] = $this->normalizarLista($validated['ciudad_destino'] ?? []);
         $actor = Auth::user();
         if ($tipo === 'cierres_diarios' && $actor instanceof User && $actor->isBranchRestricted()) {
             $validated['id_sucursal'] = $actor->id_sucursal;
@@ -205,27 +208,22 @@ class ReportesController extends Controller
             return $base.' - '.mb_strtoupper(trim($filtros['nom_remitente']));
         }
 
-        // 2. Reportes por Sucursal / Ciudad de Origen
+        // 2. Reportes por Ciudades / Sucursal de Origen
         if (! empty($filtros['ciudad_origen'])) {
-            $origen = trim($filtros['ciudad_origen']);
-            if (is_numeric($origen)) {
-                $sucursalNombre = DB::table('sucursal')->where('id_sucursal', (int) $origen)->value('nombre');
-                $origen = $sucursalNombre ?: $origen;
-            }
+            $origenes = array_map(function (string $origen): string {
+                if (is_numeric($origen)) {
+                    return (string) (DB::table('sucursal')->where('id_sucursal', (int) $origen)->value('nombre') ?: $origen);
+                }
 
-            return $base.' - '.mb_strtoupper($origen);
+                return $origen;
+            }, (array) $filtros['ciudad_origen']);
+
+            return $base.' - '.$this->describirCiudades($origenes);
         }
 
         // 3. Reportes por Ciudades de Destino
-        if (! empty($filtros['ciudad_destino']) && is_array($filtros['ciudad_destino'])) {
-            $destinos = array_filter(array_map('trim', $filtros['ciudad_destino']));
-            if (count($destinos) === 1) {
-                return $base.' - '.mb_strtoupper(reset($destinos));
-            } elseif (count($destinos) > 1 && count($destinos) <= 3) {
-                return $base.' - '.mb_strtoupper(implode(', ', $destinos));
-            } elseif (count($destinos) > 3) {
-                return $base.' - VARIAS CIUDADES ('.count($destinos).')';
-            }
+        if (! empty($filtros['ciudad_destino'])) {
+            return $base.' - '.$this->describirCiudades((array) $filtros['ciudad_destino']);
         }
 
         // 4. Reportes por Usuario de Caja
@@ -237,6 +235,31 @@ class ReportesController extends Controller
         }
 
         return $base;
+    }
+
+    /**
+     * @param  list<string>  $ciudades
+     */
+    private function describirCiudades(array $ciudades): string
+    {
+        $ciudades = array_values($ciudades);
+
+        return count($ciudades) > 3
+            ? 'VARIAS CIUDADES ('.count($ciudades).')'
+            : mb_strtoupper(implode(', ', $ciudades));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function normalizarLista(mixed $valores): array
+    {
+        return collect(is_array($valores) ? $valores : [$valores])
+            ->map(fn ($valor) => trim((string) $valor))
+            ->filter(fn (string $valor) => $valor !== '')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function catalogoTitulos(): array

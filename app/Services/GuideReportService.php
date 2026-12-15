@@ -44,7 +44,11 @@ class GuideReportService
         $desde = $filtros['fecha_inicio'];
         $hasta = $filtros['fecha_final'];
         $remitente = $filtros['nom_remitente'] ?? null;
-        $sucursalFiltro = $filtros['id_sucursal'] ?? $filtros['ciudad_origen'] ?? null;
+        $sucursalId = $filtros['id_sucursal'] ?? null;
+        $origenes = array_values(array_filter(
+            array_map(fn ($origen) => trim((string) $origen), (array) ($filtros['ciudad_origen'] ?? [])),
+            fn (string $origen) => $origen !== '',
+        ));
         $ciudadesDestino = $filtros['ciudad_destino'] ?? [];
         $usuarioId = $filtros['id_users'] ?? null;
 
@@ -60,17 +64,28 @@ class GuideReportService
             ->leftJoin('users as u', 'c.id_users', '=', 'u.id')
             ->whereBetween(DB::raw('DATE(c.fecha_emision)'), [$desde, $hasta]);
 
-        // Helper para filtrar estrictamente por sucursal / agencia registrada en el sistema
-        $applySucursalFilter = function ($q) use ($sucursalFiltro) {
-            if ($sucursalFiltro === null || $sucursalFiltro === '') {
+        // Filtra por la sucursal indicada o por una o varias ciudades/agencias de origen
+        $applySucursalFilter = function ($q) use ($sucursalId, $origenes) {
+            if ($sucursalId !== null && $sucursalId !== '') {
+                $q->where('c.id_sucursal', (int) $sucursalId);
+
                 return;
             }
 
-            if (is_numeric($sucursalFiltro)) {
-                $q->where('c.id_sucursal', (int) $sucursalFiltro);
-            } else {
-                $q->where('s.nombre', $sucursalFiltro);
+            if ($origenes === []) {
+                return;
             }
+
+            $ids = array_map('intval', array_filter($origenes, 'is_numeric'));
+
+            $q->where(function ($origen) use ($origenes, $ids) {
+                $origen->whereIn('c.ciudad_origen', $origenes)
+                    ->orWhereIn('s.nombre', $origenes);
+
+                if ($ids !== []) {
+                    $origen->orWhereIn('c.id_sucursal', $ids);
+                }
+            });
         };
 
         // Filtro de estado (solo anuladas usa estado = 0)
@@ -116,18 +131,6 @@ class GuideReportService
 
             case 'manifiesto_origen':
                 $applySucursalFilter($query);
-
-                // Si se filtra por agencia/sucursal de origen, acotar también a su ciudad_origen
-                // cuando el nombre de la agencia corresponda a un punto específico (ej. Versalles)
-                if (! empty($sucursalFiltro)) {
-                    $nombreSucursal = is_numeric($sucursalFiltro)
-                        ? (string) DB::table('sucursal')->where('id_sucursal', (int) $sucursalFiltro)->value('nombre')
-                        : (string) $sucursalFiltro;
-
-                    if (stripos($nombreSucursal, 'versalles') !== false) {
-                        $query->where('c.ciudad_origen', 'VERSALLES');
-                    }
-                }
                 break;
 
             case 'cobro_pendiente':

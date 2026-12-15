@@ -243,7 +243,7 @@ it('shows administrators guides of every status from every agency without date l
     'Super Admin' => ['Super Admin'],
 ]);
 
-it('shows secretaries guides of every status from their agency and no other agency guides', function () {
+it('shows secretaries guides of every status from every agency', function () {
     $secretary = User::factory()->create();
     assignCajaTestRole($secretary, 'Secretaria');
     $firstCreator = User::factory()->create();
@@ -280,7 +280,7 @@ it('shows secretaries guides of every status from their agency and no other agen
         ->assertSee('555555555')
         ->assertSee('666666666')
         ->assertSee('888888888')
-        ->assertDontSee('777777777');
+        ->assertSee('777777777');
 });
 
 it('lets administrators find inactive users when creating and reviewing cash', function (string $roleName) {

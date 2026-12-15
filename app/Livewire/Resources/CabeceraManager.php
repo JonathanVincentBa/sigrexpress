@@ -498,7 +498,11 @@ class CabeceraManager extends Component
             'clientResults' => $clientResults,
             'showNoClientResults' => $shouldSearchClients && $clientResults->isEmpty(),
             'guides' => Cabecera::query()
-                ->with(['persona', 'sucursal.ciudad'])
+                ->when(
+                    auth()->user()?->isAdministrator() || auth()->user()?->hasRole('Secretaria'),
+                    fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class),
+                )
+                ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
                 ->when($search !== '', function ($query) use ($search): void {
                     $query->where(function ($query) use ($search): void {
                         $query->where('num_guia', 'like', "%{$search}%")

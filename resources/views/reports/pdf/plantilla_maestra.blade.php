@@ -24,7 +24,7 @@
         <div class="meta">
             <strong>Período:</strong> {{ \Carbon\Carbon::parse($filtros['fecha_inicio'])->format('d/m/Y') }} al {{ \Carbon\Carbon::parse($filtros['fecha_final'])->format('d/m/Y') }}
             @if(!empty($filtros['nom_remitente'])) | <strong>Cliente:</strong> {{ $filtros['nom_remitente'] }} @endif
-            @if(!empty($filtros['ciudad_origen'])) | <strong>Origen:</strong> {{ $filtros['ciudad_origen'] }} @endif
+            @if(!empty($filtros['ciudad_origen'])) | <strong>Origen:</strong> {{ implode(', ', (array) $filtros['ciudad_origen']) }} @endif
             @if(!empty($filtros['ciudad_destino'])) | <strong>Destinos:</strong> {{ implode(', ', $filtros['ciudad_destino']) }} @endif
             | <strong>Generado:</strong> {{ now()->format('d/m/Y H:i') }}
         </div>

@@ -28,8 +28,6 @@ class ReportesManager extends Component
 
     public string $reportCategoryTab = 'todos';
 
-    public string $branchSearch = '';
-
     public string $userSearch = '';
 
     public string $tipo_reporte = '';
@@ -40,7 +38,10 @@ class ReportesManager extends Component
 
     public string $nom_remitente = '';
 
-    public string $ciudad_origen = '';
+    /** @var list<string> */
+    public array $ciudad_origen = [];
+
+    public string $originCitySearch = '';
 
     /** @var list<string> */
     public array $ciudad_destino = [];
@@ -121,20 +122,19 @@ class ReportesManager extends Component
 
     protected function aplicarCiudadFijaSecretaria(): void
     {
-        if (! $this->isSecretaria) {
+        if (! $this->isSecretaria || $this->ciudadSecretaria === '') {
             return;
         }
 
         $bloque = $this->activeFilterType();
 
-        // Bloque 'origen' filtra por agencia/sucursal (ej. manifiesto_origen)
-        if ($bloque === 'origen' && $this->sucursalSecretariaNombre !== '') {
-            $this->ciudad_origen = $this->sucursalSecretariaNombre;
-            $this->branchSearch = '';
+        // Su ciudad base solo se sugiere al inicio; puede agregar o quitar cualquier ciudad.
+        if ($bloque === 'origen' && $this->ciudad_origen === []) {
+            $this->ciudad_origen = [$this->ciudadSecretaria];
+            $this->originCitySearch = '';
         }
 
-        // Bloque 'destino' filtra por ciudad de destino
-        if ($bloque === 'destino' && $this->ciudadSecretaria !== '') {
+        if ($bloque === 'destino' && $this->ciudad_destino === []) {
             $this->ciudad_destino = [$this->ciudadSecretaria];
             $this->destinationCitySearch = '';
         }
@@ -149,8 +149,8 @@ class ReportesManager extends Component
         }
 
         if ($bloque !== 'origen') {
-            $this->ciudad_origen = '';
-            $this->branchSearch = '';
+            $this->ciudad_origen = [];
+            $this->originCitySearch = '';
         }
 
         if ($bloque !== 'destino') {
@@ -185,45 +185,54 @@ class ReportesManager extends Component
 
     public function toggleCiudadDestino(string $ciudad): void
     {
-        if ($this->isSecretaria && $this->ciudadSecretaria !== '') {
-            $this->ciudad_destino = [$this->ciudadSecretaria];
-
-            return;
-        }
-
-        $ciudad = trim($ciudad);
-        if ($ciudad === '') {
-            return;
-        }
-
-        if (in_array($ciudad, $this->ciudad_destino, true)) {
-            $this->ciudad_destino = array_values(array_diff($this->ciudad_destino, [$ciudad]));
-        } else {
-            $this->ciudad_destino[] = $ciudad;
-        }
+        $this->ciudad_destino = $this->toggleCiudad($this->ciudad_destino, $ciudad);
     }
 
     public function removeCiudadDestino(string $ciudad): void
     {
-        if ($this->isSecretaria && $this->ciudadSecretaria !== '') {
-            $this->ciudad_destino = [$this->ciudadSecretaria];
-
-            return;
-        }
-
         $this->ciudad_destino = array_values(array_diff($this->ciudad_destino, [trim($ciudad)]));
     }
 
     public function clearCiudadesDestino(): void
     {
-        if ($this->isSecretaria && $this->ciudadSecretaria !== '') {
-            $this->ciudad_destino = [$this->ciudadSecretaria];
-
-            return;
-        }
-
         $this->ciudad_destino = [];
         $this->destinationCitySearch = '';
+    }
+
+    public function toggleCiudadOrigen(string $ciudad): void
+    {
+        $this->ciudad_origen = $this->toggleCiudad($this->ciudad_origen, $ciudad);
+    }
+
+    public function removeCiudadOrigen(string $ciudad): void
+    {
+        $this->ciudad_origen = array_values(array_diff($this->ciudad_origen, [trim($ciudad)]));
+    }
+
+    public function clearCiudadesOrigen(): void
+    {
+        $this->ciudad_origen = [];
+        $this->originCitySearch = '';
+    }
+
+    /**
+     * @param  list<string>  $selected
+     * @return list<string>
+     */
+    private function toggleCiudad(array $selected, string $ciudad): array
+    {
+        $ciudad = trim($ciudad);
+        if ($ciudad === '') {
+            return $selected;
+        }
+
+        if (in_array($ciudad, $selected, true)) {
+            return array_values(array_diff($selected, [$ciudad]));
+        }
+
+        $selected[] = $ciudad;
+
+        return $selected;
     }
 
     public function activeFilterType(): string
@@ -269,19 +278,12 @@ class ReportesManager extends Component
                 'formato' => $formato,
             ];
 
-            if ($this->isSecretaria) {
-                if ($bloque === 'origen' && $this->sucursalSecretariaNombre !== '') {
-                    $this->ciudad_origen = $this->sucursalSecretariaNombre;
-                } elseif ($bloque === 'destino' && $this->ciudadSecretaria !== '') {
-                    $this->ciudad_destino = [$this->ciudadSecretaria];
-                }
-            }
-
             if ($bloque === 'cliente') {
                 $rules['nom_remitente'] = ['required', 'string', 'max:150'];
                 $payload['nom_remitente'] = $this->nom_remitente;
             } elseif ($bloque === 'origen') {
-                $rules['ciudad_origen'] = ['required', 'string', 'max:100'];
+                $rules['ciudad_origen'] = ['required', 'array', 'min:1'];
+                $rules['ciudad_origen.*'] = ['string', 'max:100'];
                 $payload['ciudad_origen'] = $this->ciudad_origen;
             } elseif ($bloque === 'destino') {
                 $rules['ciudad_destino'] = ['required', 'array', 'min:1'];
@@ -368,21 +370,21 @@ class ReportesManager extends Component
                 ->toArray();
         });
 
-        $filteredCiudades = collect($ciudades)->filter(function ($city) {
-            $q = trim($this->destinationCitySearch);
-            if ($q === '') {
-                return true;
-            }
+        $filterCities = fn (string $search) => collect($ciudades)->filter(function ($city) use ($search) {
+            $q = trim($search);
 
-            return str_contains(mb_strtolower((string) $city), mb_strtolower($q));
+            return $q === '' || str_contains(mb_strtolower((string) $city), mb_strtolower($q));
         })->values();
+
+        $filteredCiudades = $filterCities($this->destinationCitySearch);
+        $filteredCiudadesOrigen = $filterCities($this->originCitySearch);
 
         return view('livewire.resources.reportes-manager', [
             'isSecretaria' => $this->isSecretaria,
             'ciudadSecretaria' => $this->ciudadSecretaria,
             'sucursalSecretariaNombre' => $this->sucursalSecretariaNombre,
             'reportCategoryTab' => $this->reportCategoryTab,
-            'branchSearch' => $this->branchSearch,
+            'originCitySearch' => $this->originCitySearch,
             'userSearch' => $this->userSearch,
             'tipo_reporte' => $this->tipo_reporte,
             'reportMeta' => $this->reportMeta,
@@ -397,6 +399,7 @@ class ReportesManager extends Component
             'sucursales' => $sucursales,
             'usuarios' => $usuarios,
             'filteredCiudades' => $filteredCiudades,
+            'filteredCiudadesOrigen' => $filteredCiudadesOrigen,
         ]);
     }
 }

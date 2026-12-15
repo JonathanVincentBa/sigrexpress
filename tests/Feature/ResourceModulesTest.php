@@ -21,6 +21,7 @@ use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\User;
 use App\Models\Vehiculo;
+use App\Services\GuideReportService;
 use Database\Seeders\AdminUserSeeder;
 use Database\Seeders\NormalizeLegacyBranchCitySeeder;
 use Database\Seeders\OperationalDemoSeeder;
@@ -449,6 +450,51 @@ it('selects a report customer through the AJAX selector', function () {
         ->call('clearCliente')
         ->assertSet('nom_remitente', '')
         ->assertSee('data-placeholder="Cliente"', false);
+});
+
+it('lets secretaries pick several origin and destination cities like administrators', function () {
+    [$branch] = createGuideReferences();
+    $secretary = User::factory()->create(['id_sucursal' => $branch->id_sucursal]);
+    $secretary->assignRole(Role::query()->firstOrCreate(['name' => 'secretaria', 'guard_name' => 'web']));
+    $this->actingAs($secretary);
+
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'manifiesto_origen')
+        ->assertSet('ciudad_origen', ['Quito'])
+        ->call('toggleCiudadOrigen', 'Cuenca')
+        ->assertSet('ciudad_origen', ['Quito', 'Cuenca'])
+        ->call('removeCiudadOrigen', 'Quito')
+        ->assertSet('ciudad_origen', ['Cuenca'])
+        ->call('clearCiudadesOrigen')
+        ->assertSet('ciudad_origen', [])
+        ->call('generar', 'pdf')
+        ->assertHasErrors(['ciudad_origen' => 'required'])
+        ->set('tipo_reporte', 'manifiesto_destino')
+        ->assertSet('ciudad_destino', ['Quito'])
+        ->call('toggleCiudadDestino', 'Loja')
+        ->assertSet('ciudad_destino', ['Quito', 'Loja'])
+        ->call('removeCiudadDestino', 'Quito')
+        ->call('clearCiudadesDestino')
+        ->assertSet('ciudad_destino', []);
+});
+
+it('filters manifests by every selected origin or destination city', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $guides = collect(['QUITO', 'CUENCA', 'LOJA'])->map(fn (string $name, int $index) => createGuideRecord(
+        $user, $branch, $reason, $payment, $city, $person,
+        ['ciudad_origen' => $name, 'ciudad_destino' => $name, 'num_guia' => 500 + $index, 'estado' => '1'],
+    ));
+    $service = app(GuideReportService::class);
+    $period = ['fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString()];
+
+    $origins = $service->obtenerDatos('manifiesto_origen', $period + ['ciudad_origen' => ['QUITO', 'CUENCA']]);
+    $destinations = $service->obtenerDatos('manifiesto_destino', $period + ['ciudad_destino' => ['CUENCA', 'LOJA']]);
+
+    expect($origins['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->sort()->values()->all())
+        ->toBe([$guides[0]->id_cabecera, $guides[1]->id_cabecera])
+        ->and($destinations['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->sort()->values()->all())
+        ->toBe([$guides[1]->id_cabecera, $guides[2]->id_cabecera]);
 });
 
 it('allows administrators to search inactive users for daily cash closure reports', function (string $roleName) {

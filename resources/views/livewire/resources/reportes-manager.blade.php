@@ -482,34 +482,7 @@
             'varios' => 'Varios',
         ];
 
-        $listaSucursales = collect($sucursales ?? [])
-            ->map(function ($s) {
-                if (is_array($s)) {
-                    $val = $s['nombre'] ?? ($s['sucursal'] ?? ($s['descripcion'] ?? ($s['id'] ?? '')));
-                    $label = $s['nombre'] ?? ($s['sucursal'] ?? ($s['descripcion'] ?? $val));
-                } elseif (is_object($s)) {
-                    $val = $s->nombre ?? ($s->sucursal ?? ($s->descripcion ?? ($s->id ?? '')));
-                    $label = $s->nombre ?? ($s->sucursal ?? ($s->descripcion ?? $val));
-                } else {
-                    $val = (string) $s;
-                    $label = (string) $s;
-                }
-                return ['value' => (string) $val, 'label' => (string) $label];
-            })
-            ->filter(fn($item) => $item['value'] !== '')
-            ->values();
-
-        $qSucursal = mb_strtolower(trim($branchSearch ?? ''));
-        $sucursalesFiltradas =
-            $qSucursal === ''
-                ? $listaSucursales
-                : $listaSucursales
-                    ->filter(fn($item) => str_contains(mb_strtolower($item['label']), $qSucursal))
-                    ->values();
-
-        $sucursalSeleccionada = $listaSucursales->firstWhere('value', (string) ($ciudad_origen ?? ''));
-
-        $listaCiudades = collect($filteredCiudades ?? [])
+        $normalizarCiudades = fn ($cities) => collect($cities ?? [])
             ->map(function ($city) {
                 if (is_array($city)) {
                     return (string) ($city['descripcion'] ?? ($city['nombre'] ?? ($city['name'] ?? '')));
@@ -521,6 +494,9 @@
             })
             ->filter(fn($n) => $n !== '')
             ->values();
+
+        $listaCiudades = $normalizarCiudades($filteredCiudades ?? []);
+        $listaCiudadesOrigen = $normalizarCiudades($filteredCiudadesOrigen ?? []);
 
         $listaUsuarios = collect($usuarios ?? [])
             ->map(function ($u) {
@@ -777,12 +753,10 @@
                 <div class="rm-card-header">
                     <div>
                         <span class="rm-card-code">Bloque 03</span>
-                        <h3>Sucursal de Origen y Ciudades de Destino</h3>
+                        <h3>Ciudades de Origen y Destino</h3>
                         <p>
-                            @if (($isSecretaria ?? false) && $b3Enabled)
-                                Consulta restringida a tu ciudad asignada ({{ $ciudadSecretaria }}).
-                            @elseif ($b3Enabled)
-                                Busca y selecciona la sucursal de origen o las ciudades de destino.
+                            @if ($b3Enabled)
+                                Busca y selecciona una o varias ciudades de origen o destino.
                             @else
                                 Se habilita al elegir reportes de Mensualizados o Varios con origen/destino.
                             @endif
@@ -795,124 +769,72 @@
 
                 @if (!$b3Enabled)
                     <div class="rm-locked-msg">
-                        Selecciona un reporte con sucursal de origen o ciudades de destino en el Bloque 01.
+                        Selecciona un reporte con ciudades de origen o destino en el Bloque 01.
                     </div>
-                @elseif (($activeFilter ?? '') === 'origen')
-                    <div class="rm-field">
+                @else
+                    @php
+                        $isOrigen = ($activeFilter ?? '') === 'origen';
+                        $selectedCities = $isOrigen ? ($ciudad_origen ?? []) : ($ciudad_destino ?? []);
+                        $cityOptions = $isOrigen ? $listaCiudadesOrigen : $listaCiudades;
+                        $cityLabel = $isOrigen ? 'Ciudades de origen' : 'Ciudades de destino';
+                        $searchModel = $isOrigen ? 'originCitySearch' : 'destinationCitySearch';
+                        $toggleAction = $isOrigen ? 'toggleCiudadOrigen' : 'toggleCiudadDestino';
+                        $removeAction = $isOrigen ? 'removeCiudadOrigen' : 'removeCiudadDestino';
+                        $clearAction = $isOrigen ? 'clearCiudadesOrigen' : 'clearCiudadesDestino';
+                        $errorField = $isOrigen ? 'ciudad_origen' : 'ciudad_destino';
+                    @endphp
+                    <div class="rm-field" wire:key="city-block-{{ $activeFilter }}">
                         <div class="rm-row-between">
-                            <label for="branchSearch">Sucursal de origen *</label>
-                            @if (!($isSecretaria ?? false) && ($ciudad_origen ?? '') !== '')
-                                <button type="button" wire:click="$set('ciudad_origen', '')" class="rm-link-clear">
-                                    Quitar selección
+                            <label for="{{ $searchModel }}">{{ $cityLabel }} *</label>
+                            @if (!empty($selectedCities))
+                                <button type="button" wire:click="{{ $clearAction }}" class="rm-link-clear">
+                                    Quitar selección ({{ count($selectedCities) }})
                                 </button>
                             @endif
                         </div>
 
-                        @if ($isSecretaria ?? false)
+                        @if (!empty($selectedCities))
                             <div class="rm-selected-card">
                                 <div>
-                                    <span>Agencia asignada (rol secretaría — fija)</span>
-                                    <strong>{{ $sucursalSecretariaNombre ?: $ciudadSecretaria }}</strong>
+                                    <span>Ciudades seleccionadas ({{ count($selectedCities) }})</span>
+                                    <strong>{{ implode(', ', $selectedCities) }}</strong>
                                 </div>
-                                <span class="rm-badge is-active">Bloqueada</span>
-                            </div>
-                        @elseif ($sucursalSeleccionada)
-                            <div class="rm-selected-card">
-                                <div>
-                                    <span>Sucursal seleccionada</span>
-                                    <strong>{{ $sucursalSeleccionada['label'] }}</strong>
-                                </div>
-                                <button type="button" wire:click="$set('ciudad_origen', '')"
-                                    class="button secondary">
+                                <button type="button" wire:click="{{ $clearAction }}" class="button secondary">
                                     Cambiar
                                 </button>
                             </div>
-                        @else
-                            <input wire:model.live.debounce.150ms="branchSearch" id="branchSearch" type="search"
-                                class="control" placeholder="Buscar sucursal..." autocomplete="off">
 
-                            <div class="rm-city-list">
-                                @forelse ($sucursalesFiltradas as $sucItem)
-                                    @php $isSucSel = ($ciudad_origen ?? '') === $sucItem['value']; @endphp
-                                    <button type="button" wire:key="suc-{{ md5($sucItem['value']) }}"
-                                        wire:click="$set('ciudad_origen', @js($sucItem['value']))"
-                                        class="rm-city-btn {{ $isSucSel ? 'is-selected' : '' }}">
-                                        <span>{{ $sucItem['label'] }}</span>
-                                        <span>{{ $isSucSel ? 'Activa' : 'Seleccionar' }}</span>
-                                    </button>
-                                @empty
-                                    <div class="rm-locked-msg">Sin sucursales coincidentes.</div>
-                                @endforelse
+                            <div class="rm-chips-bar">
+                                @foreach ($selectedCities as $selCity)
+                                    <span class="rm-chip-tag" wire:key="sel-{{ $activeFilter }}-{{ md5($selCity) }}">
+                                        <span>{{ $selCity }}</span>
+                                        <button type="button"
+                                            wire:click="{{ $removeAction }}(@js($selCity))">&times;</button>
+                                    </span>
+                                @endforeach
                             </div>
                         @endif
 
-                        @error('ciudad_origen')
-                            <span class="rm-field-error">{{ $message }}</span>
-                        @enderror
-                    </div>
-                @elseif (($activeFilter ?? '') === 'destino')
-                    <div class="rm-field">
-                        <div class="rm-row-between">
-                            <label for="destinationCitySearch">Ciudades de destino *</label>
-                            @if (!($isSecretaria ?? false) && !empty($ciudad_destino))
-                                <button type="button" wire:click="clearCiudadesDestino" class="rm-link-clear">
-                                    Quitar selección ({{ count($ciudad_destino) }})
+                        <input wire:model.live.debounce.150ms="{{ $searchModel }}" id="{{ $searchModel }}"
+                            type="search" class="control"
+                            placeholder="Buscar ciudad de {{ $isOrigen ? 'origen' : 'destino' }}..."
+                            autocomplete="off">
+
+                        <div class="rm-city-list">
+                            @forelse ($cityOptions as $city)
+                                @php $isSelected = in_array($city, $selectedCities, true); @endphp
+                                <button type="button" wire:key="city-{{ $activeFilter }}-{{ md5($city) }}"
+                                    wire:click="{{ $toggleAction }}(@js($city))"
+                                    class="rm-city-btn {{ $isSelected ? 'is-selected' : '' }}">
+                                    <span>{{ $city }}</span>
+                                    <span>{{ $isSelected ? 'Activa' : 'Seleccionar' }}</span>
                                 </button>
-                            @endif
+                            @empty
+                                <div class="rm-locked-msg">Sin ciudades coincidentes.</div>
+                            @endforelse
                         </div>
 
-                        @if ($isSecretaria ?? false)
-                            <div class="rm-selected-card">
-                                <div>
-                                    <span>Ciudad asignada (rol secretaría — fija)</span>
-                                    <strong>{{ $ciudadSecretaria }}</strong>
-                                </div>
-                                <span class="rm-badge is-active">Bloqueada</span>
-                            </div>
-                        @else
-                            @if (!empty($ciudad_destino))
-                                <div class="rm-selected-card">
-                                    <div>
-                                        <span>Ciudades seleccionadas ({{ count($ciudad_destino) }})</span>
-                                        <strong>{{ implode(', ', $ciudad_destino) }}</strong>
-                                    </div>
-                                    <button type="button" wire:click="clearCiudadesDestino"
-                                        class="button secondary">
-                                        Cambiar
-                                    </button>
-                                </div>
-
-                                <div class="rm-chips-bar">
-                                    @foreach ($ciudad_destino as $selCity)
-                                        <span class="rm-chip-tag">
-                                            <span>{{ $selCity }}</span>
-                                            <button type="button"
-                                                wire:click="removeCiudadDestino(@js($selCity))">&times;</button>
-                                        </span>
-                                    @endforeach
-                                </div>
-                            @endif
-
-                            <input wire:model.live.debounce.150ms="destinationCitySearch" id="destinationCitySearch"
-                                type="search" class="control" placeholder="Buscar ciudad de destino..."
-                                autocomplete="off">
-
-                            <div class="rm-city-list">
-                                @forelse ($listaCiudades as $city)
-                                    @php $isSelected = in_array($city, $ciudad_destino ?? [], true); @endphp
-                                    <button type="button" wire:key="city-{{ md5($city) }}"
-                                        wire:click="toggleCiudadDestino(@js($city))"
-                                        class="rm-city-btn {{ $isSelected ? 'is-selected' : '' }}">
-                                        <span>{{ $city }}</span>
-                                        <span>{{ $isSelected ? 'Activa' : 'Seleccionar' }}</span>
-                                    </button>
-                                @empty
-                                    <div class="rm-locked-msg">Sin ciudades coincidentes.</div>
-                                @endforelse
-                            </div>
-                        @endif
-
-                        @error('ciudad_destino')
+                        @error($errorField)
                             <span class="rm-field-error">{{ $message }}</span>
                         @enderror
                     </div>
