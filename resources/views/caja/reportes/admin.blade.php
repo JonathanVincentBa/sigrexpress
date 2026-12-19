@@ -23,8 +23,8 @@
             <thead>
                 <tr>
                     <th>N° Guia</th>
-                    <th>Agencia Origen</th>
-                    <th>Ciudad destino</th>
+                    <th>Origen</th>
+                    <th>Destino</th>
                     <th style="width: 15%;">Nombre de Remitente</th>
                     <th style="width: 15%;">Fecha de Creacion</th>
                     <th>Valor de la Guia</th>
@@ -34,8 +34,8 @@
                 @foreach ($guias as $guia)
                     <tr>
                         <td>{{ $guia->num_guia }}</td>
-                        <td>{{ $guia->agencia_origen }}</td>
-                        <td>{{ $guia->ciudad_destino }}</td>
+                        <td>{{ $guia->origen_completo }}</td>
+                        <td>{{ $guia->destino_formateado }}</td>
                         <td style="width: 15%;">{{ $guia->nom_remitente }}</td>
                         <td style="width: 15%;">{{ $guia->created_at }}</td>
                         <td class="text-right">{{ number_format((float) $guia->valor_guia, 2) }}</td>

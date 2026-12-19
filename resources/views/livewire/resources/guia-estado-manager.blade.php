@@ -40,7 +40,7 @@
                             <td>{{ $guide->nom_remitente }}</td>
                             <td>{{ $guide->nom_destinatario }}</td>
                             <td>{{ $guide->origen_completo }}</td>
-                            <td>{{ $guide->ciudad_destino }}</td>
+                            <td>{{ $guide->destino_formateado }}</td>
                             <td><span class="badge active">{{ $guide->estado_tracking }}</span></td>
                             <td>{{ $guide->historialEstados->first()?->created_at?->format('d/m/Y H:i') ?? 'Sin cambios registrados' }}</td>
                             <td><button wire:click="edit({{ $guide->id_cabecera }})" type="button" class="text-button">Actualizar</button></td>

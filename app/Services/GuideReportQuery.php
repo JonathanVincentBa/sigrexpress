@@ -108,6 +108,7 @@ class GuideReportQuery
                 'nom_destinatario',
                 'dni_destinatario',
                 'id_sucursal',
+                'id_sucursal_destino',
                 'id_users',
                 'id_forma_pago',
                 'estatus_cobro',
@@ -118,6 +119,7 @@ class GuideReportQuery
             ->with([
                 'persona:id_persona,nombre,num_dni',
                 'sucursal' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->select(['id_sucursal', 'id_ciudad', 'nombre']),
+                'sucursalDestino' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->select(['id_sucursal', 'id_ciudad', 'nombre']),
                 'usuario:id,name',
             ])
             ->withSum([

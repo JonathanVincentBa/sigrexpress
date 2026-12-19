@@ -16,6 +16,7 @@ class ManifestPdfController extends Controller
             'usuario',
             'guias.detalles',
             'guias.sucursal.ciudad',
+            'guias.sucursalDestino.ciudad',
         ]);
 
         return Pdf::loadView('manifiestos.pdf', [

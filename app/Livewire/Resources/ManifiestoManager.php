@@ -207,7 +207,7 @@ class ManifiestoManager extends Component
                 ->get(['id_persona', 'nombre']),
             'availableGuides' => $this->showModal
                 ? Cabecera::query()
-                    ->with('sucursal.ciudad')
+                    ->with(['sucursal.ciudad', 'sucursalDestino.ciudad'])
                     ->where('estado', '1')
                     ->where('estado_tracking', 'EN BODEGA')
                     ->whereDoesntHave('manifiestos')

@@ -502,7 +502,7 @@ class CabeceraManager extends Component
                     auth()->user()?->isAdministrator() || auth()->user()?->hasRole('Secretaria'),
                     fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class),
                 )
-                ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
+                ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'), 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
                 ->when($search !== '', function ($query) use ($search): void {
                     $query->where(function ($query) use ($search): void {
                         $query->where('num_guia', 'like', "%{$search}%")

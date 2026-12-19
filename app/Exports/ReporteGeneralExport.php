@@ -42,8 +42,8 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents
         return [
             'N.º Guía',
             'Fecha Emisión',
-            'Agencia Origen',
-            'Ciudad Destino',
+            'Origen (Sucursal - Ciudad)',
+            'Destino (Sucursal - Ciudad)',
             'Remitente',
             'Destinatario',
             'Forma de Pago',
@@ -63,8 +63,8 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents
         return [
             $guia->num_guia ?? '',
             ! empty($guia->fecha_emision) ? date('d/m/Y', strtotime((string) $guia->fecha_emision)) : '',
-            $guia->origen_reporte ?? $guia->ciudad_origen ?? '',
-            $guia->ciudad_destino ?? '',
+            $guia->origen_completo ?? $guia->origen_reporte ?? $guia->ciudad_origen ?? '',
+            $guia->destino_completo ?? $guia->ciudad_destino ?? '',
             $guia->nom_remitente ?? '',
             $guia->nom_destinatario ?? '',
             $guia->forma_pago ?? '',

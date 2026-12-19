@@ -57,6 +57,8 @@ class GuideReportService
             ->join('formas_pago as f', 'c.id_forma_pago', '=', 'f.id_formas_pago')
             ->leftJoin('sucursal as s', 'c.id_sucursal', '=', 's.id_sucursal')
             ->leftJoin('ciudad as cs', 's.id_ciudad', '=', 'cs.id_ciudad')
+            ->leftJoin('sucursal as sd', 'c.id_sucursal_destino', '=', 'sd.id_sucursal')
+            ->leftJoin('ciudad as csd', 'sd.id_ciudad', '=', 'csd.id_ciudad')
             ->leftJoin('detalle as d', function ($join) {
                 $join->on('c.id_cabecera', '=', 'd.id_cabecera')
                     ->whereNull('d.deleted_at');
@@ -178,6 +180,8 @@ class GuideReportService
             'cs.descripcion as ciudad_agencia',
             DB::raw("COALESCE(NULLIF(s.nombre, ''), c.ciudad_origen) as origen_reporte"),
             'c.ciudad_destino',
+            'sd.nombre as agencia_destino',
+            'csd.descripcion as ciudad_agencia_destino',
             'c.nom_remitente',
             'c.nom_destinatario',
             'c.valor_guia',
@@ -196,6 +200,8 @@ class GuideReportService
                 's.nombre',
                 'cs.descripcion',
                 'c.ciudad_destino',
+                'sd.nombre',
+                'csd.descripcion',
                 'c.nom_remitente',
                 'c.nom_destinatario',
                 'c.valor_guia',
@@ -213,16 +219,22 @@ class GuideReportService
                     $guia->agencia_origen,
                     $guia->ciudad_origen ?: $guia->ciudad_agencia,
                 );
+                $guia->destino_completo = Cabecera::formatearOrigen(
+                    $guia->agencia_destino,
+                    $guia->ciudad_destino ?: $guia->ciudad_agencia_destino,
+                );
             });
 
         // Resumen agrupado por ruta (para manifiestos)
-        $resumenRutas = $guias->groupBy(fn ($item) => $item->origen_reporte.'|'.$item->ciudad_destino)
+        $resumenRutas = $guias->groupBy(fn ($item) => $item->origen_completo.'|'.$item->destino_completo)
             ->map(function (Collection $grupo) {
                 return (object) [
                     'ciudad_origen' => $grupo->first()->ciudad_origen,
                     'agencia_origen' => $grupo->first()->agencia_origen,
                     'origen_reporte' => $grupo->first()->origen_reporte,
+                    'origen_completo' => $grupo->first()->origen_completo,
                     'ciudad_destino' => $grupo->first()->ciudad_destino,
+                    'destino_completo' => $grupo->first()->destino_completo,
                     'total_guias' => $grupo->count(),
                     'total_bultos' => $grupo->sum('cantidad'),
                     'total_valor' => $grupo->sum('valor_guia'),

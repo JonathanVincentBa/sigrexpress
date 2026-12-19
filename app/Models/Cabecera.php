@@ -150,6 +150,29 @@ class Cabecera extends Model
     }
 
     /**
+     * Texto "Sucursal - Ciudad" de origen.
+     *
+     * @return Attribute<string, never>
+     */
+    protected function origenFormateado(): Attribute
+    {
+        return Attribute::get(fn (): string => $this->origen_completo);
+    }
+
+    /**
+     * Texto "Sucursal - Ciudad" de destino; sin sucursal destino muestra solo la ciudad.
+     *
+     * @return Attribute<string, never>
+     */
+    protected function destinoFormateado(): Attribute
+    {
+        return Attribute::get(fn (): string => self::formatearOrigen(
+            $this->sucursalDestino?->nombre,
+            $this->ciudad_destino ?: $this->sucursalDestino?->ciudad?->descripcion,
+        ));
+    }
+
+    /**
      * Combina agencia y ciudad como "Agencia - Ciudad" sin duplicar valores idénticos ni dejar guiones sueltos.
      */
     public static function formatearOrigen(?string $agencia, ?string $ciudad): string
@@ -169,7 +192,8 @@ class Cabecera extends Model
      */
     public function sucursal(): BelongsTo
     {
-        return $this->belongsTo(Sucursal::class, 'id_sucursal', 'id_sucursal');
+        return $this->belongsTo(Sucursal::class, 'id_sucursal', 'id_sucursal')
+            ->withoutGlobalScope(AssignedBranchScope::class);
     }
 
     /**
@@ -177,7 +201,8 @@ class Cabecera extends Model
      */
     public function sucursalDestino(): BelongsTo
     {
-        return $this->belongsTo(Sucursal::class, 'id_sucursal_destino', 'id_sucursal');
+        return $this->belongsTo(Sucursal::class, 'id_sucursal_destino', 'id_sucursal')
+            ->withoutGlobalScope(AssignedBranchScope::class);
     }
 
     /**

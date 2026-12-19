@@ -425,6 +425,55 @@ it('does not show guides to non-administrators without an assigned agency', func
         ->assertDontSee('888888888');
 });
 
+it('lets a branch-restricted cashier pay a pending guide from another branch', function () {
+    [$guide] = createCajaTestGuide(User::factory()->create(), 889990001);
+    [$otherGuide] = createCajaTestGuide(User::factory()->create(), 889990002, Sucursal::query()->create([
+        'id_empresa' => Empresa::query()->value('id_empresa'),
+        'id_ciudad' => Ciudad::query()->value('id_ciudad'),
+        'nombre' => 'Otra agencia',
+        'direccion' => 'Calle 2',
+        'telefono' => '022000001',
+        'email' => 'otra@example.test',
+        'estado' => '1',
+    ]));
+    $otherBranch = $otherGuide;
+    $cashier = User::factory()->create(['id_sucursal' => $otherBranch->id_sucursal]);
+    $cashier->givePermissionTo(cajaTestPermission('cajas.cerrar'));
+    assignCajaTestRole($cashier, 'Secretaria');
+    $guide->update(['estatus_cobro' => 'Pendiente']);
+
+    $this->actingAs($cashier);
+
+    Livewire::test(CajaManager::class)
+        ->call('solicitarPago', $guide->id_cabecera)
+        ->call('confirmarPagoGuia');
+
+    $guide = Cabecera::query()->withoutGlobalScopes()->findOrFail($guide->id_cabecera);
+
+    expect($guide->estatus_cobro)->toBe('Cancelado')
+        ->and($guide->id_users_update)->toBe($cashier->id)
+        ->and($guide->fecha_cancelacion)->not->toBeNull()
+        ->and($guide->id_sucursal)->not->toBe($otherBranch->id_sucursal);
+});
+
+it('formats destination as branch and city, falling back to the city alone', function () {
+    [$guide] = createCajaTestGuide(User::factory()->create(), 889990003);
+
+    expect($guide->destino_formateado)->toBe('Guayaquil');
+
+    $guide->update(['id_sucursal_destino' => $guide->id_sucursal, 'ciudad_destino' => 'Quito']);
+    expect($guide->fresh('sucursalDestino.ciudad')->destino_formateado)->toBe('Agencia de caja - Quito');
+
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    $row = app(GuideReportService::class)->obtenerDatos('todas', [
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+    ])['guias']->firstWhere('id_cabecera', $guide->id_cabecera);
+
+    expect($row?->destino_completo)->toBe('Agencia de caja - Quito');
+});
+
 it('does not register payment again for a cancelled guide', function () {
     $cashier = User::factory()->create();
     $cashier->givePermissionTo(cajaTestPermission('cajas.cerrar'));

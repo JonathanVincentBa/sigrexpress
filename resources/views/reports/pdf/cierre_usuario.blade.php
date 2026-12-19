@@ -43,7 +43,7 @@
         <thead>
             <tr>
                 <th>N.º Guía</th>
-                <th>Agencia origen</th>
+                <th>Origen</th>
                 <th>Destino</th>
                 <th>Remitente</th>
                 <th>Destinatario</th>
@@ -54,8 +54,8 @@
             @forelse($guias as $guia)
                 <tr>
                     <td>{{ $guia->num_guia }}</td>
-                    <td>{{ $guia->origen_reporte }}</td>
-                    <td>{{ $guia->ciudad_destino }}</td>
+                    <td>{{ $guia->origen_completo }}</td>
+                    <td>{{ $guia->destino_completo }}</td>
                     <td>{{ $guia->nom_remitente }}</td>
                     <td>{{ $guia->nom_destinatario }}</td>
                     <td class="text-right">${{ number_format($guia->valor_guia, 2) }}</td>

@@ -207,13 +207,6 @@ class CajaManager extends Component
             ->withoutGlobalScope(AssignedBranchScope::class)
             ->findOrFail($this->confirmingPayId);
 
-        if ($user->isBranchRestricted() && (int) $cabecera->id_sucursal !== (int) $user->id_sucursal) {
-            $this->confirmingPayId = null;
-            $this->alertError('Sin permiso', 'La guía pertenece a otra sucursal.');
-
-            return;
-        }
-
         if ($cabecera->estado !== '1' || $cabecera->estatus_cobro !== 'Pendiente') {
             $this->confirmingPayId = null;
             $this->alertError('No se puede registrar el pago', 'La guía ya está cancelada o no está activa.');
@@ -399,6 +392,7 @@ class CajaManager extends Component
                 'usuario',
                 'persona',
                 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
+                'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
             ]);
 
         $canSeeAllGuides = $isPrivileged || ($user?->hasRole('Secretaria') ?? false);

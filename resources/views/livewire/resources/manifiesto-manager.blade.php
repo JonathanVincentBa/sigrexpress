@@ -97,7 +97,7 @@
                                                     <td>{{ $guide->num_guia }}</td>
                                                     <td>{{ $guide->nom_remitente }}</td>
                                                     <td>{{ $guide->nom_destinatario }}</td>
-                                                    <td>{{ $guide->origen_completo }} → {{ $guide->ciudad_destino }}</td>
+                                                    <td>{{ $guide->origen_completo }} → {{ $guide->destino_formateado }}</td>
                                                 </tr>
                                             @empty
                                                 <tr><td colspan="5"><div class="empty-state"><strong>No hay guías en bodega</strong><span>Solo se pueden asignar guías activas aún no incluidas en otro manifiesto.</span></div></td></tr>

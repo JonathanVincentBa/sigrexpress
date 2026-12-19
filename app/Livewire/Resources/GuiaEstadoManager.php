@@ -87,7 +87,7 @@ class GuiaEstadoManager extends Component
 
         return view('livewire.resources.guia-estado-manager', [
             'guides' => Cabecera::query()
-                ->with(['sucursal.ciudad', 'historialEstados' => fn ($query) => $query->latest()->limit(1)])
+                ->with(['sucursal.ciudad', 'sucursalDestino.ciudad', 'historialEstados' => fn ($query) => $query->latest()->limit(1)])
                 ->where('estado', '1')
                 ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search): void {
                     $query->where('num_guia', 'like', "%{$search}%")

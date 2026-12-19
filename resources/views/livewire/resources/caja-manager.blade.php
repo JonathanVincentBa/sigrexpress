@@ -48,7 +48,7 @@
                             <td><strong>{{ $guia->num_guia }}</strong></td>
                             <td>{{ $guia->usuario?->name ?? '—' }}</td>
                             <td>{{ $guia->origen_completo }}</td>
-                            <td>{{ $guia->ciudad_destino }}</td>
+                            <td>{{ $guia->destino_formateado }}</td>
                             <td>{{ $guia->nom_remitente }}</td>
                             <td>{{ $guia->created_at?->format('d/m/Y H:i') }}</td>
                             <td>${{ number_format((float) $guia->valor_guia, 2) }}</td>
@@ -387,7 +387,7 @@
                                         <tr wire:key="caja-dia-{{ $guia->id_cabecera }}">
                                             <td class="font-semibold tabular-nums">{{ $guia->num_guia }}</td>
                                             <td>{{ $guia->origen_completo }}</td>
-                                            <td>{{ $guia->ciudad_destino }}</td>
+                                                                                        <td>{{ $guia->destino_completo }}</td>
                                             <td>{{ $guia->nom_remitente }}</td>
                                             <td class="tabular-nums">{{ $guia->fecha_emision }}</td>
                                             <td class="text-right font-semibold tabular-nums">${{ number_format((float) $guia->valor_guia, 2) }}</td>
