@@ -958,6 +958,13 @@
                         <span>Roles y Permisos</span>
                     </a>
                 @endcan
+                @can('audit.view')
+                    <a class="nav-item {{ request()->routeIs('audit.*') ? 'active' : '' }}"
+                        href="{{ $routeHref('audit.index') }}" wire:navigate>
+                        <span class="nav-bullet"></span>
+                        <span>Auditoría</span>
+                    </a>
+                @endcan
                 <a class="nav-item {{ request()->routeIs('manual.*') ? 'active' : '' }}"
                     href="{{ $routeHref('manual.index') }}" wire:navigate>
                     <span class="nav-bullet"></span>

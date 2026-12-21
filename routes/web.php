@@ -5,6 +5,7 @@ use App\Http\Controllers\GuideCustomerSearchController;
 use App\Http\Controllers\ManifestPdfController;
 use App\Http\Controllers\ReportesController;
 use App\Livewire\DashboardManager;
+use App\Livewire\Resources\AuditManager;
 use App\Livewire\Resources\CabeceraManager;
 use App\Livewire\Resources\CajaManager;
 use App\Livewire\Resources\CargoManager;
@@ -34,6 +35,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    Route::livewire('auditoria', AuditManager::class)
+        ->middleware('can:audit.view')
+        ->name('audit.index');
     // Manual de ayuda
     Route::get('manual-ayuda', function () {
         /** @var FilesystemAdapter $disk */

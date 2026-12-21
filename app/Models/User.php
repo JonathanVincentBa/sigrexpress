@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -36,7 +37,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, Notifiable;
+    use Auditable, HasFactory, HasRoles, Notifiable;
 
     /**
      * Get the attributes that should be cast.
@@ -84,7 +85,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isBranchRestricted(): bool
     {
         // Es restringido si tiene una sucursal asignada y NO es Administrador o Super Admin
-        return !empty($this->id_sucursal) && !$this->hasAnyRole(['Super Admin', 'Administrador']);
+        return ! empty($this->id_sucursal) && ! $this->hasAnyRole(['Super Admin', 'Administrador']);
     }
 
     public function isAdministrator(): bool
