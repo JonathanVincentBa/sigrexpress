@@ -1,5 +1,6 @@
 <?php
 
+use App\Exports\ReporteGeneralExport;
 use App\Livewire\DashboardManager;
 use App\Livewire\Resources\CabeceraManager;
 use App\Livewire\Resources\CiudadManager;
@@ -828,7 +829,7 @@ it('uses destination agency names from the selection when generating the manifes
     $first = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
         'num_guia' => 811, 'estado' => '1', 'ciudad_destino' => '  ambato - bodega a2  ', 'id_sucursal_destino' => null,
     ]);
-    $second = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
         'num_guia' => 812, 'estado' => '1', 'ciudad_destino' => 'BODEGA A2', 'id_sucursal_destino' => $other->id_sucursal,
     ]);
     $cityOnly = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
@@ -837,7 +838,7 @@ it('uses destination agency names from the selection when generating the manifes
     $nullAgency = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
         'num_guia' => 818, 'estado' => '1', 'ciudad_destino' => 'BODEGA A2', 'id_sucursal_destino' => null,
     ]);
-    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+    $idMatch = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
         'num_guia' => 814, 'estado' => '1', 'ciudad_destino' => 'BODEGA A3', 'id_sucursal_destino' => $agency->id_sucursal,
     ]);
     createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
@@ -852,9 +853,9 @@ it('uses destination agency names from the selection when generating the manifes
 
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $nullAgency, $cityOnly): bool {
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $nullAgency, $cityOnly, $idMatch): bool {
             return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
-                $first->id_cabecera, $cityOnly->id_cabecera, $nullAgency->id_cabecera,
+                $first->id_cabecera, $cityOnly->id_cabecera, $nullAgency->id_cabecera, $idMatch->id_cabecera,
             ] && $data['filtros']['ciudad_destino'] === ['AMBATO - BODEGA A2', 'LOJA'];
         }))
         ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
@@ -960,6 +961,73 @@ it('applies combined city and agency filters to every city report and its pdf', 
     ['sucursal_xfacturar_canceladas', 'origen', 'Cancelado', 3],
     ['sucursal_xfacturar_xpagar', 'origen', 'Pendiente', 3],
 ]);
+
+it('consolidates pending cash-on-delivery guides across destinations with and without branches', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, , $city, , , $person] = createGuideReferences();
+    $payment = FormasPago::query()->create(['descripcion' => 'Al cobro', 'estado' => '1']);
+    $other = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $other->save();
+    $loja = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $base = ['estado' => '1', 'estatus_cobro' => 'Pendiente', 'fecha_emision' => '2026-02-02 12:00:00'];
+    $selected = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $base + [
+        'num_guia' => 901, 'ciudad_destino' => 'Quito', 'id_sucursal_destino' => $branch->id_sucursal, 'valor_guia' => 10,
+    ]);
+    $cityNull = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $base + [
+        'num_guia' => 902, 'ciudad_destino' => 'LOJA', 'id_sucursal_destino' => null, 'valor_guia' => 20,
+    ]);
+    $cityZero = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $base + [
+        'num_guia' => 903, 'ciudad_destino' => 'LOJA', 'id_sucursal_destino' => null, 'valor_guia' => 30,
+    ]);
+    $driver = DB::connection()->getDriverName();
+    if (in_array($driver, ['sqlite', 'mysql', 'mariadb'], true)) {
+        $foreign = $driver === 'sqlite' ? 'PRAGMA defer_foreign_keys = ON' : 'SET FOREIGN_KEY_CHECKS = 0';
+        $restore = $driver === 'sqlite' ? 'PRAGMA defer_foreign_keys = OFF' : 'SET FOREIGN_KEY_CHECKS = 1';
+        DB::statement($foreign);
+        try {
+            DB::table('cabecera')->where('id_cabecera', $cityZero->id_cabecera)->update(['id_sucursal_destino' => 0]);
+        } finally {
+            DB::statement($restore);
+        }
+    }
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, $base + [
+        'num_guia' => 904, 'ciudad_destino' => 'LOJA', 'id_sucursal_destino' => $branch->id_sucursal, 'valor_guia' => 400,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, $base + [
+        'num_guia' => 905, 'ciudad_destino' => 'Quito', 'id_sucursal_destino' => $other->id_sucursal, 'valor_guia' => 500,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, array_replace($base, [
+        'num_guia' => 906, 'ciudad_destino' => 'Quito', 'id_sucursal_destino' => $branch->id_sucursal, 'estatus_cobro' => 'Cancelado', 'valor_guia' => 600,
+    ]));
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, array_replace($base, [
+        'num_guia' => 907, 'ciudad_destino' => 'Quito', 'id_sucursal_destino' => $branch->id_sucursal, 'fecha_emision' => '2026-02-04 00:00:00', 'valor_guia' => 700,
+    ]));
+    $selection = [$city->id_ciudad.':'.$branch->id_sucursal, $loja->id_ciudad.':0'];
+    $service = app(GuideReportService::class);
+    $locations = $service->resolverUbicaciones($selection, 'ubicaciones_destino', $service->opcionesUbicaciones());
+    $filters = ['fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-03', 'ubicaciones_resueltas_origen' => [], 'ubicaciones_resueltas_destino' => $locations];
+    $report = $service->obtenerDatos('cobro_pendiente', $filters);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$selected->id_cabecera, $cityNull->id_cabecera, $cityZero->id_cabecera])
+        ->and((float) $report['total_valor'])->toBe(60.0)
+        ->and($report['total_guias'])->toBe(3);
+
+    $this->actingAs($user);
+    $pdf = app('dompdf.wrapper');
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(fn (array $data): bool => $data['total_guias'] === 3 && (float) $data['total_valor'] === 60.0))
+        ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
+    $this->post(route('reports.generar'), [
+        'tipo_reporte' => 'cobro_pendiente', 'formato' => 'pdf', 'fecha_inicio' => '2026-02-02',
+        'fecha_final' => '2026-02-03', 'ubicaciones_destino' => $selection,
+    ])->assertOk()->assertHeader('content-type', 'application/pdf');
+
+    $export = new ReporteGeneralExport($report['guias'], 'Al cobro', ['tipo_reporte' => 'cobro_pendiente'], $report);
+    expect($export->collection()->count())->toBe(3)
+        ->and((float) $export->collection()->sum('valor_guia'))->toBe(60.0);
+});
 
 it('includes unrestricted origin cities alongside selected origin agencies', function () {
     $user = User::factory()->create();
