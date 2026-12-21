@@ -11,6 +11,7 @@ use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\User;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -263,6 +264,41 @@ it('prevents a secretary from changing the assigned origin branch', function () 
         ->set('formData.id_sucursal', $otherBranch->id_sucursal)
         ->call('save')
         ->assertForbidden();
+});
+
+it('lets a secretary edit guide details from another agency without moving the origin', function () {
+    [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $other = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $other->save();
+    $creator = User::factory()->create();
+    $secretary = User::factory()->create(['id_sucursal' => $other->id_sucursal]);
+    $secretary->assignRole(Role::findOrCreate('Secretaria', 'web'));
+    $secretary->givePermissionTo(Permission::findOrCreate('guias.editar', 'web'));
+    $guide = Cabecera::query()->create([
+        'id_sucursal' => $branch->id_sucursal, 'id_motivo_traslado' => $reason->id_motivo_traslado,
+        'id_forma_pago' => $payment->id_formas_pago, 'id_users' => $creator->id, 'id_persona' => $person->id_persona,
+        'ciudad_origen' => $city->descripcion, 'ciudad_destino' => $city->descripcion,
+        'nom_remitente' => $person->nombre, 'dni_remitente' => $person->num_dni,
+        'direccion_remitente' => $person->direccion, 'fono_remitente' => $person->telefono,
+        'nom_destinatario' => 'Destinatario', 'num_guia' => 1234567890, 'fecha_emision' => now(),
+        'flete' => 10, 'valor_guia' => 10, 'estado' => '1',
+    ]);
+    $detail = $guide->detalles()->create(['cantidad' => 1, 'descripcion' => 'Paquete', 'v_unitario' => 10, 'v_parcial' => 10]);
+
+    $this->actingAs($secretary);
+    Livewire::test(CabeceraManager::class)
+        ->assertSee('1234567890')
+        ->call('edit', $guide->id_cabecera)
+        ->assertSet('isViewing', false)
+        ->assertSet('formData.id_sucursal', $branch->id_sucursal)
+        ->assertSet('detalles.0.id_detalle', $detail->id_detalle)
+        ->set('detalles.0.descripcion', 'Paquete editado')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('showModal', false);
+
+    expect($detail->fresh()->descripcion)->toBe('PAQUETE EDITADO')
+        ->and($guide->fresh()->id_sucursal)->toBe($branch->id_sucursal);
 });
 
 it('requires and saves bank details for confirmed transfers and clears them for pending transfers', function () {

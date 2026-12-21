@@ -103,7 +103,7 @@ class CabeceraManager extends Component
     {
         $user = $this->currentUser();
 
-        return $user !== null && ($user->isBranchRestricted() || (! $user->isAdministrator() && $user->hasRole('Secretaria')));
+        return $user !== null && ($user->isBranchRestricted() || (! $user->isAdministrator() && $user->canManageGuidesAcrossBranches()));
     }
 
     private function requiresBankDetails(?FormasPago $payment): bool
@@ -257,6 +257,7 @@ class CabeceraManager extends Component
     {
         $currentUser = $this->currentUser();
         $currentUserId = Auth::id();
+        $guide = $this->isEditing ? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId) : null;
 
         $destinationCity = trim((string) ($this->formData['ciudad_destino'] ?? ''));
         $this->formData = $this->normalizeTextValues($this->formData);
@@ -265,8 +266,9 @@ class CabeceraManager extends Component
 
         if ($this->originIsRestricted()) {
             $submittedBranch = (int) ($this->formData['id_sucursal'] ?? 0);
-            abort_if($submittedBranch && $submittedBranch !== (int) $currentUser->id_sucursal, 403);
-            $this->formData['id_sucursal'] = $currentUser->id_sucursal;
+            $originBranch = $guide?->id_sucursal ?? $currentUser->id_sucursal;
+            abort_if($submittedBranch && $submittedBranch !== (int) $originBranch, 403);
+            $this->formData['id_sucursal'] = $originBranch;
         }
 
         $this->formData['ciudad_origen'] = $this->branchCity($this->formData['id_sucursal'] ?? null);
@@ -337,7 +339,7 @@ class CabeceraManager extends Component
             return;
         }
 
-        DB::transaction(function () use ($validated, $currentUser, $currentUserId, $requiresBankDetails, $paymentMethod): void {
+        DB::transaction(function () use ($validated, $currentUser, $currentUserId, $requiresBankDetails, $paymentMethod, $guide): void {
             $guideData = $validated['formData'];
             $guideData['ciudad_origen'] = mb_strtoupper($guideData['ciudad_origen']);
             $guideData['ciudad_destino'] = mb_strtoupper($guideData['ciudad_destino']);
@@ -385,11 +387,7 @@ class CabeceraManager extends Component
             $guideData['id_users_update'] = $this->isEditing ? $currentUserId : null;
 
             if ($this->isEditing) {
-                $guide = Cabecera::query()->findOrFail($this->selectedId);
-
-                if ($currentUser?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) $currentUser->id_sucursal) {
-                    abort(403, 'No tienes autorización para modificar guías de otra sucursal.');
-                }
+                $guide = $guide ?? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId);
             } else {
                 $guide = new Cabecera;
             }
@@ -414,7 +412,7 @@ class CabeceraManager extends Component
                 ];
 
                 if (! empty($line['id_detalle'])) {
-                    $detail = $guide->detalles()->whereKey($line['id_detalle'])->firstOrFail();
+                    $detail = $guide->detalles()->forGuideManagement($currentUser)->whereKey($line['id_detalle'])->firstOrFail();
                     $detail->update($detailData);
                     $retainedDetailIds[] = $detail->id_detalle;
 
@@ -425,7 +423,7 @@ class CabeceraManager extends Component
                 $retainedDetailIds[] = $detail->id_detalle;
             }
 
-            $guide->detalles()->whereNotIn('id_detalle', $retainedDetailIds)->delete();
+            $guide->detalles()->forGuideManagement($currentUser)->whereNotIn('id_detalle', $retainedDetailIds)->delete();
         });
 
         $this->showModal = false;
@@ -498,10 +496,7 @@ class CabeceraManager extends Component
             'clientResults' => $clientResults,
             'showNoClientResults' => $shouldSearchClients && $clientResults->isEmpty(),
             'guides' => Cabecera::query()
-                ->when(
-                    auth()->user()?->isAdministrator() || auth()->user()?->hasRole('Secretaria'),
-                    fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class),
-                )
+                ->forGuideManagement($this->currentUser())
                 ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'), 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
                 ->when($search !== '', function ($query) use ($search): void {
                     $query->where(function ($query) use ($search): void {
@@ -514,6 +509,11 @@ class CabeceraManager extends Component
                 ->latest('id_cabecera')
                 ->paginate(10),
             'sucursales' => Sucursal::query()
+                ->when($this->currentUser()?->canManageGuidesAcrossBranches() && ! $this->currentUser()?->isAdministrator(), function ($query): void {
+                    $query->withoutGlobalScope(AssignedBranchScope::class)
+                        ->where(fn ($query) => $query->where('id_sucursal', $this->currentUser()?->id_sucursal)
+                            ->orWhere('id_sucursal', $this->formData['id_sucursal'] ?? 0));
+                })
                 ->with([
                     'empresa' => fn ($query) => $query->withTrashed(),
                     'ciudad' => fn ($query) => $query->withTrashed(),
@@ -613,12 +613,9 @@ class CabeceraManager extends Component
     {
         $currentUser = $this->currentUser();
         $guide = Cabecera::query()
-            ->with(['persona' => fn ($query) => $query->withTrashed(), 'detalles'])
+            ->forGuideManagement($currentUser)
+            ->with(['persona' => fn ($query) => $query->withTrashed(), 'detalles' => fn ($query) => $query->forGuideManagement($currentUser)])
             ->findOrFail($id);
-
-        if ($currentUser?->isBranchRestricted() && (int) $guide->id_sucursal !== (int) $currentUser->id_sucursal) {
-            abort(403, 'No tienes autorización para acceder a una guía de otra sucursal.');
-        }
 
         $this->selectedId = $guide->id_cabecera;
         $this->formData = $guide->only(array_keys($this->defaultFormData()));
@@ -631,7 +628,7 @@ class CabeceraManager extends Component
         $this->formData['fecha_emision'] = $guide->fecha_emision->format('Y-m-d\TH:i');
         $this->formData['fecha_recepcion'] = $guide->fecha_recepcion?->format('Y-m-d\TH:i') ?? '';
         $this->formData['fecha_cancelacion'] = $guide->fecha_cancelacion?->format('Y-m-d\TH:i') ?? '';
-        $this->clientSearch = "{$guide->persona->nombre} · {$guide->persona->num_dni}";
+        $this->clientSearch = $guide->persona ? "{$guide->persona->nombre} · {$guide->persona->num_dni}" : (string) $guide->nom_remitente;
         $this->detalles = $guide->detalles->map(fn ($detail) => [
             'id_detalle' => $detail->id_detalle,
             'cantidad' => $detail->cantidad,

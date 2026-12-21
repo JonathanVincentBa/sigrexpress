@@ -107,7 +107,7 @@
                                 <div class="field">
                                     <label for="guide-branch">Sucursal / Agencia *</label>
                                     @if (auth()->user()?->isBranchRestricted() || (auth()->user()?->hasRole('Secretaria') && ! auth()->user()?->isAdministrator()))
-                                        <input type="text" class="control" value="{{ auth()->user()->sucursal?->nombre ?? 'Sucursal asignada' }}" disabled readonly style="background: #f8fafc;">
+                                        <input type="text" class="control" value="{{ $sucursales->firstWhere('id_sucursal', $formData['id_sucursal'] ?? null)?->nombre ?? auth()->user()->sucursal?->nombre ?? 'Sucursal asignada' }}" disabled readonly style="background: #f8fafc;">
                                     @else
                                         <x-searchable-select wire:model.live="formData.id_sucursal" id="guide-branch" class="control" :disabled="$isViewing">
                                             <option value="">Selecciona una sucursal</option>

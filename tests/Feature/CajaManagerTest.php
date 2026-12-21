@@ -283,6 +283,49 @@ it('shows secretaries guides of every status from every agency', function () {
         ->assertSee('777777777');
 });
 
+it('lets a secretary edit a guide and its details from another agency in caja', function () {
+    $creator = User::factory()->create();
+    [$guide, $detail] = createCajaTestGuide($creator, 889990011);
+    $other = Sucursal::query()->create([
+        'id_empresa' => Empresa::query()->value('id_empresa'), 'id_ciudad' => Ciudad::query()->value('id_ciudad'),
+        'nombre' => 'Otra agencia', 'direccion' => 'Centro', 'telefono' => '022000000',
+        'email' => 'otra-caja@example.test', 'estado' => '1',
+    ]);
+    $secretary = User::factory()->create(['id_sucursal' => $other->id_sucursal]);
+    assignCajaTestRole($secretary, 'Secretaria');
+    $secretary->givePermissionTo([cajaTestPermission('cajas.ver'), cajaTestPermission('cajas.gestionar')]);
+
+    $this->actingAs($secretary);
+    Livewire::test(CajaManager::class)
+        ->assertSee('889990011')
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertSet('editingId', $guide->id_cabecera)
+        ->assertSet('editDetalles.0.id_detalle', $detail->id_detalle)
+        ->set('editDetalles.0.descripcion', 'Paquete editado')
+        ->call('guardarEdicion')
+        ->assertHasNoErrors()
+        ->assertSet('editingId', null);
+
+    expect($detail->fresh()->descripcion)->toBe('Paquete editado')
+        ->and($guide->fresh()->id_sucursal)->toBe($guide->id_sucursal);
+});
+
+it('does not allow a non-secretary assigned to another agency to edit a guide in caja', function () {
+    [$guide] = createCajaTestGuide(User::factory()->create(), 889990012);
+    $other = Sucursal::query()->create([
+        'id_empresa' => Empresa::query()->value('id_empresa'), 'id_ciudad' => Ciudad::query()->value('id_ciudad'),
+        'nombre' => 'Otra agencia', 'direccion' => 'Centro', 'telefono' => '022000000',
+        'email' => 'otra-caja@example.test', 'estado' => '1',
+    ]);
+    $cashier = User::factory()->create(['id_sucursal' => $other->id_sucursal]);
+    $cashier->givePermissionTo(cajaTestPermission('cajas.gestionar'));
+    $this->actingAs($cashier);
+
+    Livewire::test(CajaManager::class)
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertNotFound();
+});
+
 it('lets administrators find inactive users when creating and reviewing cash', function (string $roleName) {
     $administrator = User::factory()->create();
     assignCajaTestRole($administrator, $roleName);

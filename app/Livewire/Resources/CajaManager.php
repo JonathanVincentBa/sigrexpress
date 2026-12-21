@@ -229,8 +229,10 @@ class CajaManager extends Component
         abort_unless($this->currentUser()?->can('cajas.gestionar'), 403);
 
         $cabecera = Cabecera::query()
+            ->forGuideManagement($this->currentUser())
             ->with([
                 'persona',
+                'detalles' => fn ($query) => $query->forGuideManagement($this->currentUser()),
             ])
             ->findOrFail($idCabecera);
 
@@ -329,6 +331,7 @@ class CajaManager extends Component
         try {
             DB::transaction(function () use ($user): void {
                 $cabecera = Cabecera::query()
+                    ->forGuideManagement($user)
                     ->findOrFail($this->editingId);
 
                 $formaPagoId = (int) $this->edit_id_forma_pago;
@@ -350,6 +353,7 @@ class CajaManager extends Component
 
                 foreach ($this->editDetalles as $det) {
                     Detalle::query()
+                        ->forGuideManagement($user)
                         ->where('id_detalle', $det['id_detalle'])
                         ->where('id_cabecera', $cabecera->id_cabecera)
                         ->firstOrFail()
@@ -395,7 +399,7 @@ class CajaManager extends Component
                 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
             ]);
 
-        $canSeeAllGuides = $isPrivileged || ($user?->hasRole('Secretaria') ?? false);
+        $canSeeAllGuides = $user?->canManageGuidesAcrossBranches() ?? false;
 
         if (! $canSeeAllGuides) {
             if ($user?->id_sucursal !== null) {

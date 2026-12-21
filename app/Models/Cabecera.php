@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Scopes\AssignedBranchScope;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -102,6 +103,13 @@ class Cabecera extends Model
     protected static function booted(): void
     {
         static::addGlobalScope(new AssignedBranchScope);
+    }
+
+    public function scopeForGuideManagement(Builder $query, ?User $user): Builder
+    {
+        return $user?->canManageGuidesAcrossBranches()
+            ? $query->withoutGlobalScope(AssignedBranchScope::class)
+            : $query;
     }
 
     /**
