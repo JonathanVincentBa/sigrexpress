@@ -1028,8 +1028,6 @@ it('allows administrators to search inactive users for daily cash closure report
 
     Livewire::test(ReportesManager::class)
         ->set('tipo_reporte', 'cierres_diarios')
-        ->assertSee('Escribe el nombre del usuario para mostrar resultados.')
-        ->assertDontSee($inactiveUser->name)
         ->set('userSearch', $inactiveUser->name)
         ->assertViewHas('usuarios', fn ($users): bool => collect($users)->contains(
             fn (array $user): bool => $user['id'] === $inactiveUser->id && $user['estado'] === '0',
@@ -1053,8 +1051,7 @@ it('keeps inactive users out of the daily cash closure selector for non-administ
     Livewire::test(ReportesManager::class)
         ->set('tipo_reporte', 'cierres_diarios')
         ->set('userSearch', $inactiveUser->name)
-        ->assertDontSee($inactiveUser->name)
-        ->assertSee('No se encontraron usuarios con ese nombre.');
+        ->assertViewHas('usuarios', fn ($users): bool => ! collect($users)->contains('id', $inactiveUser->id));
 });
 
 it('saves a guide and calculates each detail line and guide charge', function () {

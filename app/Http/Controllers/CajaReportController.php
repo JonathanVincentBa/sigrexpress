@@ -80,6 +80,7 @@ class CajaReportController extends Controller
                     });
             })
             ->where('estatus_cobro', 'Cancelado')
+            ->whereNotNull('fecha_cancelacion')
             ->whereDate('fecha_cancelacion', $validated['fecha']);
 
         if ($actor->isBranchRestricted() && ! $actor->canManageGuidesAcrossBranches() && ! empty($actor->id_sucursal)) {

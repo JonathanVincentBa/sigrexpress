@@ -134,6 +134,9 @@ class ReportesManager extends Component
             $this->id_users = '';
             $this->userSearch = '';
         }
+        if ($this->tipo_reporte === 'cierres_diarios' && $this->id_users === '' && Auth::user()) {
+            $this->id_users = (string) Auth::id();
+        }
 
         if (in_array($bloque, ['origen', 'destino'], true) && $this->isSecretaria && $this->sucursalSecretariaId !== null) {
             $campo = 'ubicaciones_'.$bloque;
@@ -242,7 +245,7 @@ class ReportesManager extends Component
                 $payload['nom_remitente'] = $this->nom_remitente;
             } elseif ($bloque === 'usuario') {
                 $rules['id_users'] = ['required'];
-                $payload['id_users'] = $this->id_users;
+                $payload['id_users'] = $this->id_users !== '' ? $this->id_users : (string) Auth::id();
             }
 
             if (in_array($bloque, ['origen', 'destino'], true)) {

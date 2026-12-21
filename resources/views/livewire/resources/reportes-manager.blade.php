@@ -1013,7 +1013,7 @@
                         <span class="rm-card-code">Bloque 04</span>
                         <h3>Usuario de Caja</h3>
                         <p>
-                            {{ $b4Enabled ? 'Busca y selecciona el usuario para el cierre de caja diario (id_users).' : 'Se habilita al elegir Cierre de caja diario por usuario.' }}
+                            {{ $b4Enabled ? 'Selecciona el usuario que canceló las guías. Por defecto se muestra tu usuario.' : 'Se habilita al elegir Cierre de caja diario por usuario.' }}
                         </p>
                     </div>
                     <span class="rm-badge {{ $b4Enabled ? 'is-active' : '' }}">

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Cabecera;
 use App\Models\Ciudad;
 use App\Models\Scopes\AssignedBranchScope;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -129,7 +130,9 @@ class GuideReportService
             ->leftJoin('users as u', 'c.id_users', '=', 'u.id');
 
         if ($tipo === 'cierres_diarios') {
-            $query->whereBetween(DB::raw('DATE(c.fecha_cancelacion)'), [$desde, $hasta]);
+            $query->whereNotNull('c.fecha_cancelacion')
+                ->where('c.fecha_cancelacion', '>=', $desde.' 00:00:00')
+                ->where('c.fecha_cancelacion', '<', CarbonImmutable::parse($hasta)->addDay()->toDateString().' 00:00:00');
         } else {
             $query->whereBetween(DB::raw('DATE(c.fecha_emision)'), [$desde, $hasta]);
         }

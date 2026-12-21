@@ -2,6 +2,7 @@
 
 use App\Exports\ReporteGeneralExport;
 use App\Livewire\Resources\CajaManager;
+use App\Livewire\Resources\ReportesManager;
 use App\Models\Cabecera;
 use App\Models\Cargo;
 use App\Models\Ciudad;
@@ -471,6 +472,8 @@ it('filters managerial cash reports by cancellation dates across a range', funct
     $after->save();
     $pending = $included->replicate()->fill(['num_guia' => 765432105, 'estatus_cobro' => 'Pendiente']);
     $pending->save();
+    $null = $included->replicate()->fill(['num_guia' => 765432106, 'fecha_cancelacion' => null]);
+    $null->save();
 
     $report = app(GuideReportService::class)->obtenerDatos('cierres_diarios', [
         'id_users' => $user->id, 'fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-03',
@@ -710,6 +713,42 @@ it('generates the gerencial cash close for the logged-in user who cancelled the 
         ->assertHeader('content-type', 'application/pdf');
 });
 
+it('uses the cancelling user for both managerial cash options and allows secretaries across branches', function () {
+    $cashier = User::factory()->create();
+    $cashier->givePermissionTo(cajaTestPermission('reportes.ver'));
+    assignCajaTestRole($cashier, 'Secretaria');
+    $other = User::factory()->create();
+    [$included] = createCajaTestGuide($other, 765432140);
+    $branch = Sucursal::query()->create([
+        'id_empresa' => Empresa::query()->value('id_empresa'), 'id_ciudad' => Ciudad::query()->value('id_ciudad'),
+        'nombre' => 'Otra agencia', 'direccion' => 'Centro', 'telefono' => '022000000',
+        'email' => 'reports-cash@example.test', 'estado' => '1',
+    ]);
+    $cashier->update(['id_sucursal' => $branch->id_sucursal]);
+    $included->update(['id_users_update' => $cashier->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now('America/Guayaquil')]);
+    [$excluded] = createCajaTestGuide($cashier, 765432141);
+    $excluded->update(['id_users_update' => $other->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now('America/Guayaquil')]);
+    $this->actingAs($cashier);
+
+    $component = Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'cierres_diarios')
+        ->assertSet('id_users', (string) $cashier->id);
+
+    $pdf = cajaTestPdfResponse(false);
+    Pdf::expects('loadView')
+        ->with('reports.pdf.cierre_usuario', Mockery::on(fn (array $data): bool => $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera]))
+        ->andReturn($pdf);
+    $this->get(route('reports.cierre.usuario'))->assertOk();
+
+    $pdf = Mockery::mock(Barryvdh\DomPDF\PDF::class);
+    $pdf->shouldReceive('setPaper')->with('a4', 'landscape')->andReturnSelf();
+    $pdf->shouldReceive('download')->andReturn(response('PDF', 200, ['Content-Type' => 'application/pdf']));
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(fn (array $data): bool => $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera]))
+        ->andReturn($pdf);
+    $component->call('generar', 'pdf')->assertHasNoErrors()->assertFileDownloaded();
+});
+
 it('uses the same cancellation-date and cancelling user in the service, preview and both PDFs', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $today = now('America/Guayaquil')->toDateString();
@@ -735,6 +774,8 @@ it('uses the same cancellation-date and cancelling user in the service, preview 
     $pending->fill(['num_guia' => 123450006, 'estatus_cobro' => 'Pendiente'])->save();
     $withoutCancellation = $included->replicate();
     $withoutCancellation->fill(['num_guia' => 123450007, 'fecha_cancelacion' => null])->save();
+    $withoutCancellationOrUpdater = $included->replicate();
+    $withoutCancellationOrUpdater->fill(['num_guia' => 123450008, 'fecha_cancelacion' => null, 'id_users_update' => null, 'id_users' => $cashier->id])->save();
 
     $matches = fn ($guides) => $guides->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera];
     $service = app(GuideReportService::class);

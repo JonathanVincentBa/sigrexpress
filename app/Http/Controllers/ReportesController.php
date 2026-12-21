@@ -222,7 +222,7 @@ class ReportesController extends Controller
             $usuarioId,
             $hoy,
             $hoy,
-            $usuario instanceof User && $usuario->isBranchRestricted()
+            $usuario instanceof User && $usuario->isBranchRestricted() && ! $usuario->canManageGuidesAcrossBranches()
                 ? $usuario->id_sucursal
                 : null,
         );
