@@ -61,10 +61,8 @@ class ReportesController extends Controller
             ->whereNotNull('nom_remitente')
             ->where('nom_remitente', '!=', '');
 
-        if ($supportsFullText && $fullTextSearch !== '') {
+        if ($supportsFullText && $fullTextSearch !== '' && mb_strlen($term) >= 4) {
             $query->whereFullText('nom_remitente', $fullTextSearch, ['mode' => 'boolean']);
-        } elseif ($supportsFullText) {
-            $query->where('nom_remitente', 'like', $term.'%');
         } else {
             $query->whereRaw('LOWER(nom_remitente) LIKE ?', ['%'.$term.'%']);
         }

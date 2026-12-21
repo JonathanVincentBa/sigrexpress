@@ -820,67 +820,29 @@
                     <div class="rm-locked-msg">
                         Selecciona un reporte de Clientes en el Bloque 01 para habilitar este bloque.
                     </div>
+                @elseif (($nom_remitente ?? '') !== '')
+                    <div class="rm-selected-card">
+                        <div>
+                            <span>Cliente seleccionado</span>
+                            <strong>{{ $nom_remitente }}</strong>
+                        </div>
+                        <button type="button" wire:click="clearCliente" class="button secondary">Cambiar</button>
+                    </div>
                 @else
                     <div class="rm-field" wire:key="cliente-wrap-{{ $tipo_reporte }}">
                         <div class="rm-row-between">
                             <label for="nom_remitente">Cliente *</label>
-                            @if (($nom_remitente ?? '') !== '')
-                                <button type="button" class="rm-link-clear" wire:click="clearCliente"
-                                    x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('cliente-sincronizado', { detail: { value: '' } })))">
-                                    Quitar selección
-                                </button>
-                            @endif
                         </div>
 
-                        <div wire:ignore wire:key="rm-ms-cliente-{{ $tipo_reporte }}"
-                            x-data="rmClienteSelect({
-                                ajaxUrl: @js(route('reports.clientes.buscar')),
-                                selected: @js((string) ($nom_remitente ?? '')),
-                            })"
-                            x-on:click.outside="open = false" :class="{ 'rm-ms is-open': open, 'rm-ms': !open }">
-                            <button type="button" id="nom_remitente" class="rm-ms-trigger"
-                                x-on:click="open = !open; if (open) $nextTick(() => $refs.clienteSearch?.focus())">
-                                <span :class="selected ? 'rm-ms-summary' : 'rm-ms-placeholder'"
-                                    x-text="summaryText()"></span>
-                                <span style="font-size: 11px; color: #64748b;" x-text="open ? '▲' : '▼'"></span>
-                            </button>
-
-                            <div class="rm-ms-dropdown" x-show="open" x-transition.opacity style="display: none;">
-                                <div class="rm-ms-search-wrap">
-                                    <input type="text" x-ref="clienteSearch" x-model="search"
-                                        x-on:input="onSearchInput()" class="rm-ms-search"
-                                        placeholder="Filtrar por nombre de cliente o remitente...">
-                                </div>
-                                <div class="rm-ms-options">
-                                    <div class="rm-ms-empty" x-show="loading">Buscando clientes...</div>
-                                    <template x-for="opt in options" :key="opt.value">
-                                        <button type="button" class="rm-ms-option"
-                                            :class="{ 'is-selected': selected === opt.value }"
-                                            x-on:click="selectOption(opt)">
-                                            <span x-text="opt.label"></span>
-                                            <span class="rm-ms-check" x-show="selected === opt.value">✓</span>
-                                        </button>
-                                    </template>
-                                    <div class="rm-ms-empty" x-show="!loading && errorMsg" x-text="errorMsg"></div>
-                                    <div class="rm-ms-empty" x-show="!loading && !errorMsg && options.length === 0">
-                                        Sin coincidencias para la búsqueda.
-                                    </div>
-                                </div>
-                            </div>
+                        <div wire:ignore wire:key="rm-cliente-{{ $tipo_reporte }}">
+                            <x-searchable-select name="nom_remitente" id="nom_remitente" class="control"
+                                data-placeholder="Cliente" data-ajax-url="{{ route('reports.clientes.buscar') }}"
+                                data-livewire-action="selectCliente" data-livewire-clear-action="clearCliente" data-allow-clear="true" aria-label="Cliente" required>
+                                <option value="">Cliente</option>
+                            </x-searchable-select>
                         </div>
 
-                        <small>Puedes buscar y seleccionar el cliente sin perder el estilo del selector.</small>
-
-                        @if (($nom_remitente ?? '') !== '')
-                            <div class="rm-chips-bar" aria-label="Cliente seleccionado">
-                                <span class="rm-chip-tag" wire:key="seleccion-cliente">
-                                    <span>{{ $nom_remitente }}</span>
-                                    <button type="button" wire:click="clearCliente"
-                                        x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('cliente-sincronizado', { detail: { value: '' } })))"
-                                        aria-label="Quitar cliente {{ $nom_remitente }}">&times;</button>
-                                </span>
-                            </div>
-                        @endif
+                        <small>Escribe al menos dos caracteres para buscar por nombre de cliente o remitente.</small>
 
                         @error('nom_remitente')
                             <span class="rm-field-error">{{ $message }}</span>
@@ -1161,92 +1123,4 @@
         </div>
     </section>
 
-    @once
-        <script>
-            document.addEventListener('alpine:init', () => {
-                Alpine.data('rmClienteSelect', ({ ajaxUrl, selected = '' }) => ({
-                    open: false,
-                    search: '',
-                    loading: false,
-                    errorMsg: '',
-                    ajaxUrl,
-                    selected: String(selected || ''),
-                    options: [],
-                    timer: null,
-                    init() {
-                        this.fetchClientes('');
-                        window.addEventListener('cliente-sincronizado', (ev) => {
-                            this.selected = String((ev.detail && ev.detail.value) || '');
-                        });
-                    },
-                    onSearchInput() {
-                        clearTimeout(this.timer);
-                        this.timer = setTimeout(() => this.fetchClientes(this.search), 220);
-                    },
-                    async fetchClientes(q) {
-                        this.loading = true;
-                        this.errorMsg = '';
-                        try {
-                            const url = new URL(this.ajaxUrl, window.location.origin);
-                            const term = (q || '').trim();
-                            if (term !== '') {
-                                url.searchParams.set('q', term);
-                                url.searchParams.set('term', term);
-                            }
-                            const res = await fetch(url.toString(), {
-                                credentials: 'same-origin',
-                                headers: {
-                                    'X-Requested-With': 'XMLHttpRequest',
-                                    'Accept': 'application/json',
-                                },
-                            });
-                            if (!res.ok) {
-                                this.options = [];
-                                this.errorMsg = `Error HTTP ${res.status} al consultar clientes.`;
-                                return;
-                            }
-                            const contentType = res.headers.get('content-type') || '';
-                            if (!contentType.includes('application/json')) {
-                                this.options = [];
-                                this.errorMsg = 'La ruta no devolvió JSON (revisa sesión/middleware).';
-                                return;
-                            }
-                            const data = await res.json();
-                            const rows = Array.isArray(data)
-                                ? data
-                                : (data.results || data.data || data.clientes || data.items || []);
-                            this.options = rows.map((r) => {
-                                if (typeof r === 'string') return { value: r, label: r };
-                                const label = String(r.text ?? r.label ?? r.nom_remitente ?? r.name ?? r.id ?? '').trim();
-                                const value = String(r.nom_remitente ?? r.value ?? r.text ?? r.id ?? '').trim();
-                                return { value, label };
-                            }).filter((o) => o.value !== '' && o.label !== '');
-                        } catch (e) {
-                            console.error('fetchClientes error:', e);
-                            this.options = [];
-                            this.errorMsg = 'No se pudo cargar el listado de clientes.';
-                        } finally {
-                            this.loading = false;
-                        }
-                    },
-                    selectOption(opt) {
-                        this.selected = opt.value;
-                        this.open = false;
-                        const wireEl = this.$root.closest('[wire\\:id]');
-                        const wireId = wireEl?.getAttribute('wire:id');
-                        const wire = window.Livewire?.find(wireId);
-                        if (wire) {
-                            wire.set('nom_remitente', opt.value, true);
-                            if (typeof wire.selectCliente === 'function') {
-                                wire.selectCliente(opt.value);
-                            }
-                        }
-                    },
-                    summaryText() {
-                        return this.selected || 'Busca o selecciona un cliente...';
-                    },
-                }));
-            });
-        </script>
-    @endonce
 </div>

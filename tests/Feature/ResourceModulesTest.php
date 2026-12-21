@@ -477,6 +477,7 @@ it('selects a report customer through the AJAX selector', function () {
         ->assertSee('data-placeholder="Cliente"', false)
         ->assertSee('data-ajax-url="'.route('reports.clientes.buscar').'"', false)
         ->assertSee('data-livewire-action="selectCliente"', false)
+        ->assertSee('data-livewire-clear-action="clearCliente"', false)
         ->assertDontSee('wire:model.live="nom_remitente"', false)
         ->call('selectCliente', $person->nombre)
         ->assertSet('nom_remitente', $person->nombre)
@@ -1363,6 +1364,21 @@ it('searches report clients with bounded Select2 results', function () {
         ->assertJsonPath('results.0.id', 'Cliente de Prueba')
         ->assertJsonPath('results.0.text', 'Cliente de Prueba')
         ->assertJsonPath('pagination.more', false);
+});
+
+it('finds report clients by a short or partial name in the middle', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, ['nom_remitente' => 'Empresa Juan Pérez']);
+    $this->actingAs($user);
+
+    $this->getJson(route('reports.clientes.buscar', ['term' => 'ju']))
+        ->assertOk()
+        ->assertJsonPath('results.0.id', 'Empresa Juan Pérez');
+    $this->getJson(route('reports.clientes.buscar', ['term' => 'juan']))
+        ->assertOk()
+        ->assertJsonPath('results.0.text', 'Empresa Juan Pérez');
 });
 
 it('does not search report clients until the Select2 term has two characters', function () {

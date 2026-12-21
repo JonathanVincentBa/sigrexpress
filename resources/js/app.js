@@ -78,6 +78,8 @@ const initializeSelect2 = (select) => {
             removeItem: () => 'Eliminar elemento',
             search: () => 'Buscar',
             searching: () => 'Buscando...',
+            errorLoading: () => 'No se pudo cargar la búsqueda. Inténtalo nuevamente.',
+            inputTooShort: () => 'Escribe al menos 2 caracteres para buscar.',
         },
     };
 
@@ -89,6 +91,7 @@ const initializeSelect2 = (select) => {
             delay: 250,
             data: (params) => ({ term: String(params.term || '').trim() }),
             cache: true,
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
         };
     }
 
