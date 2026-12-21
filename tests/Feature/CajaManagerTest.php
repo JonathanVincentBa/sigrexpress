@@ -419,7 +419,7 @@ it('renders a daily cash PDF with the guide cancellation date', function () {
     $cashier = User::factory()->create();
     [$guide] = createCajaTestGuide($cashier, 123456788);
     $emissionDate = now('America/Guayaquil')->setTime(9, 15);
-    $guide->update(['fecha_emision' => $emissionDate, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => $emissionDate->copy()->addHour()]);
+    $guide->update(['fecha_emision' => $emissionDate, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => $emissionDate->copy()->addHour(), 'id_users_update' => $cashier->id]);
     $date = $emissionDate->toDateString();
     $report = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, $date, $date);
 
@@ -445,7 +445,7 @@ it('generates the managerial daily cash report', function () {
     $user = User::factory()->create();
     $user->givePermissionTo(cajaTestPermission('reportes.ver'));
     [$guide] = createCajaTestGuide($user, 123456787);
-    $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now()]);
+    $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now(), 'id_users_update' => $user->id]);
     $date = now('America/Guayaquil')->toDateString();
 
     $response = $this->actingAs($user)->post(route('reports.generar'), [
@@ -463,7 +463,7 @@ it('generates the managerial daily cash report', function () {
 it('filters managerial cash reports by cancellation dates across a range', function () {
     $user = User::factory()->create();
     [$included] = createCajaTestGuide($user, 765432101);
-    $included->update(['fecha_emision' => '2026-01-01 09:00:00', 'fecha_cancelacion' => '2026-02-02 00:00:00', 'estatus_cobro' => 'Cancelado']);
+    $included->update(['fecha_emision' => '2026-01-01 09:00:00', 'fecha_cancelacion' => '2026-02-02 00:00:00', 'estatus_cobro' => 'Cancelado', 'id_users_update' => $user->id]);
     $end = $included->replicate()->fill(['num_guia' => 765432102, 'fecha_cancelacion' => '2026-02-03 23:59:59']);
     $end->save();
     $before = $included->replicate()->fill(['num_guia' => 765432103, 'fecha_cancelacion' => '2026-02-01 23:59:59']);
@@ -488,7 +488,7 @@ it('filters managerial cash reports by cancellation dates across a range', funct
 it('uses the cancellation date in the managerial cash export', function () {
     $user = User::factory()->create();
     [$guide] = createCajaTestGuide($user, 765432110);
-    $guide->update(['fecha_emision' => '2026-01-01 09:00:00', 'fecha_cancelacion' => '2026-02-02 10:00:00', 'estatus_cobro' => 'Cancelado']);
+    $guide->update(['fecha_emision' => '2026-01-01 09:00:00', 'fecha_cancelacion' => '2026-02-02 10:00:00', 'estatus_cobro' => 'Cancelado', 'id_users_update' => $user->id]);
     $report = app(GuideReportService::class)->obtenerCierreDiarioUsuario($user->id, '2026-02-02', '2026-02-02');
     $export = new ReporteGeneralExport($report['guias'], 'Cierre', ['tipo_reporte' => 'cierres_diarios']);
 
@@ -776,6 +776,8 @@ it('uses the same cancellation-date and cancelling user in the service, preview 
     $withoutCancellation->fill(['num_guia' => 123450007, 'fecha_cancelacion' => null])->save();
     $withoutCancellationOrUpdater = $included->replicate();
     $withoutCancellationOrUpdater->fill(['num_guia' => 123450008, 'fecha_cancelacion' => null, 'id_users_update' => null, 'id_users' => $cashier->id])->save();
+    $withoutUpdater = $included->replicate();
+    $withoutUpdater->fill(['num_guia' => 123450009, 'id_users_update' => null, 'id_users' => $cashier->id])->save();
 
     $matches = fn ($guides) => $guides->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera];
     $service = app(GuideReportService::class);
@@ -811,7 +813,7 @@ it('limits daily cash closures to the cashier branch', function () {
     [$included] = createCajaTestGuide($cashier, 123450011);
     [$excluded] = createCajaTestGuide($cashier, 123450012);
     foreach ([$included, $excluded] as $guide) {
-        $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now()]);
+        $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now(), 'id_users_update' => $cashier->id]);
     }
 
     $service = app(GuideReportService::class);
@@ -834,7 +836,7 @@ it('shows the issuing agency in reports and a combined origin in grids, falling 
     $today = now('America/Guayaquil')->toDateString();
     $cashier = User::factory()->create();
     [$guide] = createCajaTestGuide($cashier, 123450021);
-    $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now()]);
+    $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now(), 'id_users_update' => $cashier->id]);
     $guide->load('sucursal.ciudad');
 
     expect($guide->agencia_origen)->toBe('Agencia de caja')

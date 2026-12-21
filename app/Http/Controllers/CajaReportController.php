@@ -73,12 +73,7 @@ class CajaReportController extends Controller
                 'formaPago',
             ])
             ->where('estado', '1')
-            ->where(function ($query) use ($targetUser): void {
-                $query->where('id_users_update', $targetUser->id)
-                    ->orWhere(function ($query) use ($targetUser): void {
-                        $query->whereNull('id_users_update')->where('id_users', $targetUser->id);
-                    });
-            })
+            ->where('id_users_update', $targetUser->id)
             ->where('estatus_cobro', 'Cancelado')
             ->whereNotNull('fecha_cancelacion')
             ->whereDate('fecha_cancelacion', $validated['fecha']);

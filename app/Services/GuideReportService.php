@@ -261,6 +261,9 @@ class GuideReportService
                 break;
 
             case 'cobro_pendiente':
+                if ($usaUbicaciones) {
+                    $query->whereNull('c.deleted_at');
+                }
                 if (! $usaUbicaciones) {
                     $query->whereIn('c.ciudad_destino', (array) $ciudadesDestino);
                 }
@@ -278,12 +281,7 @@ class GuideReportService
 
             case 'cierres_diarios':
                 $applySucursalFilter($query);
-                $query->where(function ($query) use ($usuarioId): void {
-                    $query->where('c.id_users_update', $usuarioId)
-                        ->orWhere(function ($query) use ($usuarioId): void {
-                            $query->whereNull('c.id_users_update')->where('c.id_users', $usuarioId);
-                        });
-                })
+                $query->where('c.id_users_update', $usuarioId)
                     ->where('c.estatus_cobro', 'Cancelado');
                 break;
 
@@ -420,8 +418,13 @@ class GuideReportService
 
         $query->where(function (Builder $query) use ($ubicaciones, $columna): void {
             foreach ($ubicaciones as $ubicacion) {
-                if ($ubicacion['sucursal_id'] === null) {
-                    $query->orWhere('c.ciudad_destino', $ubicacion['ciudad']);
+                if (empty($ubicacion['sucursal_id'])) {
+                    $query->orWhere(function (Builder $query) use ($ubicacion): void {
+                        $query->where('c.ciudad_destino', $ubicacion['ciudad'])
+                            ->where(function (Builder $query): void {
+                                $query->whereNull('c.id_sucursal_destino')->orWhere('c.id_sucursal_destino', 0);
+                            });
+                    });
 
                     continue;
                 }
@@ -431,7 +434,16 @@ class GuideReportService
                     throw ValidationException::withMessages(['ubicaciones_destino' => 'La agencia seleccionada no tiene nombre.']);
                 }
 
-                $query->orWhereRaw($columna.' LIKE UPPER(?)', ['%'.$agencia.'%']);
+                $query->orWhere(function (Builder $query) use ($ubicacion, $columna, $agencia): void {
+                    $query->where(function (Builder $query) use ($ubicacion, $columna, $agencia): void {
+                        $query->where('c.id_sucursal_destino', $ubicacion['sucursal_id'])
+                            ->orWhere(function (Builder $query) use ($columna, $agencia): void {
+                                $query->where(function (Builder $query): void {
+                                    $query->whereNull('c.id_sucursal_destino')->orWhere('c.id_sucursal_destino', 0);
+                                })->whereRaw($columna.' LIKE UPPER(?)', ['%'.$agencia.'%']);
+                            });
+                    });
+                });
             }
         });
     }
@@ -449,14 +461,21 @@ class GuideReportService
             $sinSucursal = [];
             $conSucursal = [];
             foreach ($ubicaciones as $ubicacion) {
-                if ($ubicacion['sucursal_id'] === null) {
+                if (empty($ubicacion['sucursal_id'])) {
                     $sinSucursal[] = $ubicacion['ciudad'];
                 } else {
                     $conSucursal[$ubicacion['ciudad']][] = $ubicacion['sucursal_id'];
                 }
             }
             if ($sinSucursal !== []) {
-                $query->orWhereIn('c.ciudad_'.$direccion, $sinSucursal);
+                $query->orWhere(function ($query) use ($sinSucursal, $direccion): void {
+                    $query->whereIn('c.ciudad_'.$direccion, $sinSucursal);
+                    if ($direccion === 'destino') {
+                        $query->where(function ($query): void {
+                            $query->whereNull('c.id_sucursal_destino')->orWhere('c.id_sucursal_destino', 0);
+                        });
+                    }
+                });
             }
             foreach ($conSucursal as $ciudad => $sucursales) {
                 $query->orWhere(function ($query) use ($ciudad, $sucursales, $direccion): void {

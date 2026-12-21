@@ -834,6 +834,9 @@ it('uses destination agency names from the selection when generating the manifes
     $cityOnly = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
         'num_guia' => 813, 'estado' => '1', 'ciudad_destino' => 'LOJA', 'id_sucursal_destino' => null,
     ]);
+    $nullAgency = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 818, 'estado' => '1', 'ciudad_destino' => 'BODEGA A2', 'id_sucursal_destino' => null,
+    ]);
     createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
         'num_guia' => 814, 'estado' => '1', 'ciudad_destino' => 'BODEGA A3', 'id_sucursal_destino' => $agency->id_sucursal,
     ]);
@@ -849,9 +852,9 @@ it('uses destination agency names from the selection when generating the manifes
 
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $second, $cityOnly): bool {
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $nullAgency, $cityOnly): bool {
             return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
-                $first->id_cabecera, $second->id_cabecera, $cityOnly->id_cabecera,
+                $first->id_cabecera, $cityOnly->id_cabecera, $nullAgency->id_cabecera,
             ] && $data['filtros']['ciudad_destino'] === ['AMBATO - BODEGA A2', 'LOJA'];
         }))
         ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
