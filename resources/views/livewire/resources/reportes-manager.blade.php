@@ -349,6 +349,127 @@
             padding: 0 2px;
         }
 
+        .rm-ms {
+            position: relative;
+            width: 100%;
+        }
+
+        .rm-ms-trigger {
+            width: 100%;
+            min-height: 42px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            background: #ffffff;
+            color: #0f172a;
+            font-size: 13px;
+            text-align: left;
+            cursor: pointer;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .rm-ms-trigger:hover {
+            border-color: #94a3b8;
+        }
+
+        .rm-ms.is-open .rm-ms-trigger {
+            border-color: #1d4ed8;
+            box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+        }
+
+        .rm-ms-placeholder {
+            color: #64748b;
+        }
+
+        .rm-ms-summary {
+            font-weight: 600;
+            color: #1e3a8a;
+        }
+
+        .rm-ms-dropdown {
+            margin-top: 6px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            background: #ffffff;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+            overflow: hidden;
+        }
+
+        .rm-ms-search-wrap {
+            padding: 8px;
+            border-bottom: 1px solid #e2e8f0;
+            background: #f8fafc;
+        }
+
+        .rm-ms-search {
+            width: 100%;
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 12.5px;
+            color: #0f172a;
+            background: #ffffff;
+            outline: none;
+        }
+
+        .rm-ms-search:focus {
+            border-color: #1d4ed8;
+        }
+
+        .rm-ms-options {
+            max-height: 220px;
+            overflow-y: auto;
+            padding: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .rm-ms-option {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 10px;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            background: transparent;
+            color: #334155;
+            font-size: 12.5px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .rm-ms-option:hover {
+            background: #f1f5f9;
+        }
+
+        .rm-ms-option.is-selected {
+            background: #eff6ff;
+            border-color: #bfdbfe;
+            color: #1e40af;
+            font-weight: 600;
+        }
+
+        .rm-ms-check {
+            flex-shrink: 0;
+            font-size: 12px;
+            font-weight: 700;
+            color: #1d4ed8;
+        }
+
+        .rm-ms-empty {
+            padding: 12px;
+            text-align: center;
+            font-size: 12px;
+            color: #64748b;
+        }
+
         .rm-city-list {
             display: flex;
             flex-direction: column;
@@ -482,22 +603,6 @@
             'varios' => 'Varios',
         ];
 
-        $normalizarCiudades = fn ($cities) => collect($cities ?? [])
-            ->map(function ($city) {
-                if (is_array($city)) {
-                    return (string) ($city['descripcion'] ?? ($city['nombre'] ?? ($city['name'] ?? '')));
-                }
-                if (is_object($city)) {
-                    return (string) ($city->descripcion ?? ($city->nombre ?? ($city->name ?? '')));
-                }
-                return (string) $city;
-            })
-            ->filter(fn($n) => $n !== '')
-            ->values();
-
-        $listaCiudades = $normalizarCiudades($filteredCiudades ?? []);
-        $listaCiudadesOrigen = $normalizarCiudades($filteredCiudadesOrigen ?? []);
-
         $listaUsuarios = collect($usuarios ?? [])
             ->map(function ($u) {
                 $id = is_array($u) ? $u['id'] ?? '' : (is_object($u) ? $u->id ?? '' : $u);
@@ -508,13 +613,17 @@
             ->filter(fn($item) => $item['id'] !== '')
             ->values();
 
-        $qUsuario = mb_strtolower(trim($userSearch ?? ''));
-        $usuariosFiltrados =
-            $qUsuario === ''
-                ? collect()
-                : $listaUsuarios->filter(fn($item) => str_contains(mb_strtolower($item['name']), $qUsuario))->values();
-
         $usuarioSeleccionado = $listaUsuarios->firstWhere('id', (string) ($id_users ?? ''));
+
+        $opcionesUbicacionesArray = collect($opcionesUbicaciones ?? [])
+            ->map(
+                fn($op, $val) => [
+                    'value' => (string) $val,
+                    'label' => (string) (is_array($op) ? $op['etiqueta'] ?? $val : $val),
+                ],
+            )
+            ->values()
+            ->all();
     @endphp
 
     <div class="rm-hero">
@@ -593,6 +702,7 @@
         @endif
 
         <div class="rm-grid">
+            {{-- BLOQUE 01 --}}
             <div class="rm-card">
                 <div class="rm-card-header">
                     <div>
@@ -690,6 +800,7 @@
                 </div>
             </div>
 
+            {{-- BLOQUE 02: CLIENTE / REMITENTE --}}
             @php $b2Enabled = ($activeFilter ?? '') === 'cliente'; @endphp
             <div class="rm-card {{ $b2Enabled ? '' : 'is-disabled' }}">
                 <div class="rm-card-header">
@@ -709,38 +820,68 @@
                     <div class="rm-locked-msg">
                         Selecciona un reporte de Clientes en el Bloque 01 para habilitar este bloque.
                     </div>
-                @elseif (($nom_remitente ?? '') !== '')
-                    <div class="rm-selected-card">
-                        <div>
-                            <span>Cliente seleccionado</span>
-                            <strong>{{ $nom_remitente }}</strong>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <button type="button" wire:click="clearCliente" class="button secondary">
-                                Cambiar
-                            </button>
-                            <button type="button" wire:click="clearCliente" class="rm-link-clear">
-                                Quitar selección
-                            </button>
-                        </div>
-                    </div>
                 @else
-                    <div class="rm-field">
-                        <label for="nom_remitente">Cliente *</label>
-                        <div wire:ignore wire:key="report-customer-select-{{ $tipo_reporte }}">
-                            <x-searchable-select
-                                name="nom_remitente"
-                                id="nom_remitente"
-                                class="control"
-                                data-placeholder="Cliente"
-                                data-ajax-url="{{ route('reports.clientes.buscar') }}"
-                                data-livewire-action="selectCliente"
-                                aria-label="Cliente"
-                                required
-                            >
-                                <option value="">Cliente</option>
-                            </x-searchable-select>
+                    <div class="rm-field" wire:key="cliente-wrap-{{ $tipo_reporte }}">
+                        <div class="rm-row-between">
+                            <label for="nom_remitente">Cliente *</label>
+                            @if (($nom_remitente ?? '') !== '')
+                                <button type="button" class="rm-link-clear" wire:click="clearCliente"
+                                    x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('cliente-sincronizado', { detail: { value: '' } })))">
+                                    Quitar selección
+                                </button>
+                            @endif
                         </div>
+
+                        <div wire:ignore wire:key="rm-ms-cliente-{{ $tipo_reporte }}"
+                            x-data="rmClienteSelect({
+                                ajaxUrl: @js(route('reports.clientes.buscar')),
+                                selected: @js((string) ($nom_remitente ?? '')),
+                            })"
+                            x-on:click.outside="open = false" :class="{ 'rm-ms is-open': open, 'rm-ms': !open }">
+                            <button type="button" id="nom_remitente" class="rm-ms-trigger"
+                                x-on:click="open = !open; if (open) $nextTick(() => $refs.clienteSearch?.focus())">
+                                <span :class="selected ? 'rm-ms-summary' : 'rm-ms-placeholder'"
+                                    x-text="summaryText()"></span>
+                                <span style="font-size: 11px; color: #64748b;" x-text="open ? '▲' : '▼'"></span>
+                            </button>
+
+                            <div class="rm-ms-dropdown" x-show="open" x-transition.opacity style="display: none;">
+                                <div class="rm-ms-search-wrap">
+                                    <input type="text" x-ref="clienteSearch" x-model="search"
+                                        x-on:input="onSearchInput()" class="rm-ms-search"
+                                        placeholder="Filtrar por nombre de cliente o remitente...">
+                                </div>
+                                <div class="rm-ms-options">
+                                    <div class="rm-ms-empty" x-show="loading">Buscando clientes...</div>
+                                    <template x-for="opt in options" :key="opt.value">
+                                        <button type="button" class="rm-ms-option"
+                                            :class="{ 'is-selected': selected === opt.value }"
+                                            x-on:click="selectOption(opt)">
+                                            <span x-text="opt.label"></span>
+                                            <span class="rm-ms-check" x-show="selected === opt.value">✓</span>
+                                        </button>
+                                    </template>
+                                    <div class="rm-ms-empty" x-show="!loading && errorMsg" x-text="errorMsg"></div>
+                                    <div class="rm-ms-empty" x-show="!loading && !errorMsg && options.length === 0">
+                                        Sin coincidencias para la búsqueda.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <small>Puedes buscar y seleccionar el cliente sin perder el estilo del selector.</small>
+
+                        @if (($nom_remitente ?? '') !== '')
+                            <div class="rm-chips-bar" aria-label="Cliente seleccionado">
+                                <span class="rm-chip-tag" wire:key="seleccion-cliente">
+                                    <span>{{ $nom_remitente }}</span>
+                                    <button type="button" wire:click="clearCliente"
+                                        x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('cliente-sincronizado', { detail: { value: '' } })))"
+                                        aria-label="Quitar cliente {{ $nom_remitente }}">&times;</button>
+                                </span>
+                            </div>
+                        @endif
+
                         @error('nom_remitente')
                             <span class="rm-field-error">{{ $message }}</span>
                         @enderror
@@ -748,15 +889,17 @@
                 @endif
             </div>
 
+            {{-- BLOQUE 03: CIUDADES Y AGENCIAS --}}
             @php $b3Enabled = in_array(($activeFilter ?? ''), ['origen', 'destino'], true); @endphp
             <div class="rm-card {{ $b3Enabled ? '' : 'is-disabled' }}">
                 <div class="rm-card-header">
                     <div>
                         <span class="rm-card-code">Bloque 03</span>
-                        <h3>Ciudades de Origen y Destino</h3>
+                        <h3>{{ $tipo_reporte === 'manifiesto_destino' ? 'Ciudades de Destino' : ($tipo_reporte === 'manifiesto_origen' ? 'Ciudades de Origen' : 'Ciudades de Origen y Destino') }}
+                        </h3>
                         <p>
                             @if ($b3Enabled)
-                                Busca y selecciona una o varias ciudades de origen o destino.
+                                {{ in_array($tipo_reporte, ['manifiesto_origen', 'manifiesto_destino'], true) ? 'Busca y selecciona una o varias ciudades de ' . $activeFilter . '.' : 'Busca y selecciona una o varias ciudades de origen o destino.' }}
                             @else
                                 Se habilita al elegir reportes de Mensualizados o Varios con origen/destino.
                             @endif
@@ -772,75 +915,135 @@
                         Selecciona un reporte con ciudades de origen o destino en el Bloque 01.
                     </div>
                 @else
-                    @php
-                        $isOrigen = ($activeFilter ?? '') === 'origen';
-                        $selectedCities = $isOrigen ? ($ciudad_origen ?? []) : ($ciudad_destino ?? []);
-                        $cityOptions = $isOrigen ? $listaCiudadesOrigen : $listaCiudades;
-                        $cityLabel = $isOrigen ? 'Ciudades de origen' : 'Ciudades de destino';
-                        $searchModel = $isOrigen ? 'originCitySearch' : 'destinationCitySearch';
-                        $toggleAction = $isOrigen ? 'toggleCiudadOrigen' : 'toggleCiudadDestino';
-                        $removeAction = $isOrigen ? 'removeCiudadOrigen' : 'removeCiudadDestino';
-                        $clearAction = $isOrigen ? 'clearCiudadesOrigen' : 'clearCiudadesDestino';
-                        $errorField = $isOrigen ? 'ciudad_origen' : 'ciudad_destino';
-                    @endphp
-                    <div class="rm-field" wire:key="city-block-{{ $activeFilter }}">
-                        <div class="rm-row-between">
-                            <label for="{{ $searchModel }}">{{ $cityLabel }} *</label>
-                            @if (!empty($selectedCities))
-                                <button type="button" wire:click="{{ $clearAction }}" class="rm-link-clear">
-                                    Quitar selección ({{ count($selectedCities) }})
-                                </button>
-                            @endif
-                        </div>
+                    @foreach ([$activeFilter] as $direccion)
+                        @php
+                            $campoUbicaciones = 'ubicaciones_' . $direccion;
+                            $seleccionadas = array_values(
+                                (array) ($direccion === 'origen' ? $ubicaciones_origen : $ubicaciones_destino),
+                            );
+                            $quitarUbicacion =
+                                $direccion === 'origen' ? 'removeUbicacionOrigen' : 'removeUbicacionDestino';
+                            $limpiarUbicaciones =
+                                $direccion === 'origen' ? 'clearUbicacionesOrigen' : 'clearUbicacionesDestino';
+                        @endphp
+                        <div class="rm-field" wire:key="ubicaciones-wrap-{{ $tipo_reporte }}-{{ $direccion }}">
+                            <div class="rm-row-between">
+                                <label for="{{ $campoUbicaciones }}">
+                                    Ciudad y agencia de {{ $direccion }}
+                                    {{ $direccion === $activeFilter ? '*' : '(opcional)' }}
+                                </label>
+                                @if ($seleccionadas !== [])
+                                    <button type="button" class="rm-link-clear"
+                                        wire:click="{{ $limpiarUbicaciones }}"
+                                        x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('ubicaciones-sincronizadas', { detail: { prop: @js($campoUbicaciones) } })))">
+                                        Limpiar {{ $direccion }} ({{ count($seleccionadas) }})
+                                    </button>
+                                @endif
+                            </div>
 
-                        @if (!empty($selectedCities))
-                            <div class="rm-selected-card">
-                                <div>
-                                    <span>Ciudades seleccionadas ({{ count($selectedCities) }})</span>
-                                    <strong>{{ implode(', ', $selectedCities) }}</strong>
+                            <div wire:ignore wire:key="rm-ms-{{ $tipo_reporte }}-{{ $direccion }}"
+                                x-data="{
+                                    open: false,
+                                    search: '',
+                                    propName: @js($campoUbicaciones),
+                                    options: @js($opcionesUbicacionesArray),
+                                    selected: @js(array_map('strval', $seleccionadas)),
+                                    init() {
+                                        this.$watch('selected', (val) => {
+                                            const normalized = Array.from(new Set((val || []).map(String)));
+                                            $wire.set(this.propName, normalized, true);
+                                        });
+                                        window.addEventListener('ubicaciones-sincronizadas', (ev) => {
+                                            if (!ev.detail || ev.detail.prop === this.propName) {
+                                                const next = ($wire.get(this.propName) || []).map(String);
+                                                this.selected = Array.from(new Set(next));
+                                            }
+                                        });
+                                    },
+                                    get filteredOptions() {
+                                        const q = this.search.trim().toLowerCase();
+                                        if (!q) return this.options;
+                                        return this.options.filter(o => o.label.toLowerCase().includes(q));
+                                    },
+                                    isSelected(val) {
+                                        return this.selected.includes(String(val));
+                                    },
+                                    toggle(val) {
+                                        const key = String(val);
+                                        if (this.isSelected(key)) {
+                                            this.selected = this.selected.filter(v => v !== key);
+                                        } else {
+                                            this.selected = [...this.selected, key];
+                                        }
+                                    },
+                                    summaryText() {
+                                        if (!this.selected.length) return 'Busca o selecciona ciudad - agencia...';
+                                        if (this.selected.length === 1) {
+                                            const found = this.options.find(o => o.value === this.selected[0]);
+                                            return found ? found.label : '1 opción seleccionada';
+                                        }
+                                        return `${this.selected.length} opciones seleccionadas`;
+                                    }
+                                }" x-on:click.outside="open = false"
+                                :class="{ 'rm-ms is-open': open, 'rm-ms': !open }">
+                                <button type="button" id="{{ $campoUbicaciones }}" class="rm-ms-trigger"
+                                    x-on:click="open = !open; if (open) $nextTick(() => $refs.searchInput?.focus())">
+                                    <span :class="selected.length ? 'rm-ms-summary' : 'rm-ms-placeholder'"
+                                        x-text="summaryText()"></span>
+                                    <span style="font-size: 11px; color: #64748b;" x-text="open ? '▲' : '▼'"></span>
+                                </button>
+
+                                <div class="rm-ms-dropdown" x-show="open" x-transition.opacity
+                                    style="display: none;">
+                                    <div class="rm-ms-search-wrap">
+                                        <input type="text" x-ref="searchInput" x-model="search"
+                                            class="rm-ms-search" placeholder="Filtrar por ciudad o agencia...">
+                                    </div>
+                                    <div class="rm-ms-options">
+                                        <template x-for="opt in filteredOptions" :key="opt.value">
+                                            <button type="button" class="rm-ms-option"
+                                                :class="{ 'is-selected': isSelected(opt.value) }"
+                                                x-on:click="toggle(opt.value)">
+                                                <span x-text="opt.label"></span>
+                                                <span class="rm-ms-check" x-show="isSelected(opt.value)">✓</span>
+                                            </button>
+                                        </template>
+                                        <div class="rm-ms-empty" x-show="filteredOptions.length === 0">
+                                            Sin coincidencias para la búsqueda.
+                                        </div>
+                                    </div>
                                 </div>
-                                <button type="button" wire:click="{{ $clearAction }}" class="button secondary">
-                                    Cambiar
-                                </button>
                             </div>
 
-                            <div class="rm-chips-bar">
-                                @foreach ($selectedCities as $selCity)
-                                    <span class="rm-chip-tag" wire:key="sel-{{ $activeFilter }}-{{ md5($selCity) }}">
-                                        <span>{{ $selCity }}</span>
-                                        <button type="button"
-                                            wire:click="{{ $removeAction }}(@js($selCity))">&times;</button>
-                                    </span>
-                                @endforeach
-                            </div>
-                        @endif
+                            <small>Puedes elegir varias combinaciones de ciudad y agencia sin perder el estilo.</small>
 
-                        <input wire:model.live.debounce.150ms="{{ $searchModel }}" id="{{ $searchModel }}"
-                            type="search" class="control"
-                            placeholder="Buscar ciudad de {{ $isOrigen ? 'origen' : 'destino' }}..."
-                            autocomplete="off">
+                            @if ($seleccionadas !== [])
+                                <div class="rm-chips-bar" aria-label="Selecciones de {{ $direccion }}">
+                                    @foreach ($seleccionadas as $valor)
+                                        @php $opcion = collect($opcionesUbicaciones ?? [])->get($valor); @endphp
+                                        @if ($opcion)
+                                            <span class="rm-chip-tag"
+                                                wire:key="seleccion-{{ $direccion }}-{{ $valor }}">
+                                                <span>{{ $opcion['etiqueta'] }}</span>
+                                                <button type="button"
+                                                    wire:click="{{ $quitarUbicacion }}(@js($valor))"
+                                                    x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('ubicaciones-sincronizadas', { detail: { prop: @js($campoUbicaciones) } })))"
+                                                    aria-label="Quitar {{ $opcion['etiqueta'] }} de {{ $direccion }}">&times;</button>
+                                            </span>
+                                        @endif
+                                    @endforeach
+                                </div>
+                            @endif
 
-                        <div class="rm-city-list">
-                            @forelse ($cityOptions as $city)
-                                @php $isSelected = in_array($city, $selectedCities, true); @endphp
-                                <button type="button" wire:key="city-{{ $activeFilter }}-{{ md5($city) }}"
-                                    wire:click="{{ $toggleAction }}(@js($city))"
-                                    class="rm-city-btn {{ $isSelected ? 'is-selected' : '' }}">
-                                    <span>{{ $city }}</span>
-                                    <span>{{ $isSelected ? 'Activa' : 'Seleccionar' }}</span>
-                                </button>
-                            @empty
-                                <div class="rm-locked-msg">Sin ciudades coincidentes.</div>
-                            @endforelse
+                            @error($campoUbicaciones)
+                                <span class="rm-field-error">{{ $message }}</span>
+                            @enderror
                         </div>
-
-                        @error($errorField)
-                            <span class="rm-field-error">{{ $message }}</span>
-                        @enderror
-                    </div>
+                    @endforeach
                 @endif
             </div>
 
+            {{-- BLOQUE 04: USUARIO DE CAJA --}}
             @php $b4Enabled = ($activeFilter ?? '') === 'usuario'; @endphp
             <div class="rm-card {{ $b4Enabled ? '' : 'is-disabled' }}">
                 <div class="rm-card-header">
@@ -861,46 +1064,91 @@
                         Selecciona "Cierre de caja diario por usuario" en el Bloque 01 para habilitar este bloque.
                     </div>
                 @else
-                    <div class="rm-field">
+                    <div class="rm-field" wire:key="usuario-wrap-{{ $tipo_reporte }}">
                         <div class="rm-row-between">
-                            <label for="userSearch">Buscar usuario de caja *</label>
+                            <label for="id_users_select">Usuario de caja *</label>
                             @if (($id_users ?? '') !== '')
-                                <button type="button" wire:click="$set('id_users', '')" class="rm-link-clear">
+                                <button type="button" class="rm-link-clear" wire:click="$set('id_users', '')"
+                                    x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('usuario-sincronizado', { detail: { value: '' } })))">
                                     Quitar selección
                                 </button>
                             @endif
                         </div>
 
-                        @if ($usuarioSeleccionado)
-                            <div class="rm-selected-card">
-                                <div>
-                                    <span>Usuario seleccionado</span>
-                                    <strong>{{ $usuarioSeleccionado['name'] }}</strong>
-                                </div>
-                                <button type="button" wire:click="$set('id_users', '')" class="button secondary">
-                                    Cambiar
-                                </button>
-                            </div>
-                        @else
-                            <input wire:model.live.debounce.150ms="userSearch" id="userSearch" type="search"
-                                class="control" placeholder="Escribe el nombre para buscar usuarios..." autocomplete="off">
+                        <div wire:ignore wire:key="rm-ms-usuario-{{ $tipo_reporte }}" x-data="{
+                            open: false,
+                            search: '',
+                            users: @js($listaUsuarios->values()->all()),
+                            selected: @js((string) ($id_users ?? '')),
+                            init() {
+                                window.addEventListener('usuario-sincronizado', (ev) => {
+                                    this.selected = String((ev.detail && ev.detail.value) || '');
+                                });
+                            },
+                            get filteredUsers() {
+                                const q = this.search.trim().toLowerCase();
+                                if (!q) return this.users;
+                                return this.users.filter(u => String(u.name).toLowerCase().includes(q));
+                            },
+                            get selectedLabel() {
+                                const found = this.users.find(u => String(u.id) === String(this.selected));
+                                return found ? found.name : '';
+                            },
+                            selectUser(u) {
+                                this.selected = String(u.id);
+                                this.open = false;
+                                $wire.set('id_users', String(u.id), true);
+                            },
+                            summaryText() {
+                                return this.selectedLabel || 'Busca o selecciona un usuario de caja...';
+                            }
+                        }"
+                            x-on:click.outside="open = false" :class="{ 'rm-ms is-open': open, 'rm-ms': !open }">
+                            <button type="button" id="id_users_select" class="rm-ms-trigger"
+                                x-on:click="open = !open; if (open) $nextTick(() => $refs.userSearchInput?.focus())">
+                                <span :class="selected ? 'rm-ms-summary' : 'rm-ms-placeholder'"
+                                    x-text="summaryText()"></span>
+                                <span style="font-size: 11px; color: #64748b;" x-text="open ? '▲' : '▼'"></span>
+                            </button>
 
-                            <div class="rm-city-list">
-                                @forelse ($usuariosFiltrados as $uItem)
-                                    @php $isUserSel = (string) ($id_users ?? '') === $uItem['id']; @endphp
-                                    <button type="button" wire:key="usr-{{ $uItem['id'] }}"
-                                        wire:click="$set('id_users', @js($uItem['id']))"
-                                        class="rm-city-btn {{ $isUserSel ? 'is-selected' : '' }}">
-                                        <span>{{ $uItem['name'] }}</span>
-                                        <span class="rm-badge {{ $uItem['estado'] === '1' ? 'is-active' : '' }}">
-                                            {{ $uItem['estado'] === '1' ? 'Activo' : 'Inactivo' }}
-                                        </span>
-                                    </button>
-                                @empty
-                                    <div class="rm-locked-msg">
-                                        {{ $qUsuario === '' ? 'Escribe el nombre del usuario para mostrar resultados.' : 'No se encontraron usuarios con ese nombre.' }}
+                            <div class="rm-ms-dropdown" x-show="open" x-transition.opacity style="display: none;">
+                                <div class="rm-ms-search-wrap">
+                                    <input type="text" x-ref="userSearchInput" x-model="search"
+                                        class="rm-ms-search" placeholder="Filtrar por nombre de usuario...">
+                                </div>
+                                <div class="rm-ms-options">
+                                    <template x-for="u in filteredUsers" :key="u.id">
+                                        <button type="button" class="rm-ms-option"
+                                            :class="{ 'is-selected': String(selected) === String(u.id) }"
+                                            x-on:click="selectUser(u)">
+                                            <span x-text="u.name"></span>
+                                            <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                                <span class="rm-badge"
+                                                    :class="String(u.estado) === '1' ? 'is-active' : ''"
+                                                    x-text="String(u.estado) === '1' ? 'Activo' : 'Inactivo'"></span>
+                                                <span class="rm-ms-check"
+                                                    x-show="String(selected) === String(u.id)">✓</span>
+                                            </span>
+                                        </button>
+                                    </template>
+                                    <div class="rm-ms-empty" x-show="filteredUsers.length === 0">
+                                        Sin coincidencias para la búsqueda.
                                     </div>
-                                @endforelse
+                                </div>
+                            </div>
+                        </div>
+
+                        <small>Puedes buscar y seleccionar el usuario sin perder el estilo del selector.</small>
+
+                        @if ($usuarioSeleccionado)
+                            <div class="rm-chips-bar" aria-label="Usuario seleccionado">
+                                <span class="rm-chip-tag"
+                                    wire:key="seleccion-usuario-{{ $usuarioSeleccionado['id'] }}">
+                                    <span>{{ $usuarioSeleccionado['name'] }}</span>
+                                    <button type="button" wire:click="$set('id_users', '')"
+                                        x-on:click="$nextTick(() => window.dispatchEvent(new CustomEvent('usuario-sincronizado', { detail: { value: '' } })))"
+                                        aria-label="Quitar usuario {{ $usuarioSeleccionado['name'] }}">&times;</button>
+                                </span>
                             </div>
                         @endif
 
@@ -912,4 +1160,93 @@
             </div>
         </div>
     </section>
+
+    @once
+        <script>
+            document.addEventListener('alpine:init', () => {
+                Alpine.data('rmClienteSelect', ({ ajaxUrl, selected = '' }) => ({
+                    open: false,
+                    search: '',
+                    loading: false,
+                    errorMsg: '',
+                    ajaxUrl,
+                    selected: String(selected || ''),
+                    options: [],
+                    timer: null,
+                    init() {
+                        this.fetchClientes('');
+                        window.addEventListener('cliente-sincronizado', (ev) => {
+                            this.selected = String((ev.detail && ev.detail.value) || '');
+                        });
+                    },
+                    onSearchInput() {
+                        clearTimeout(this.timer);
+                        this.timer = setTimeout(() => this.fetchClientes(this.search), 220);
+                    },
+                    async fetchClientes(q) {
+                        this.loading = true;
+                        this.errorMsg = '';
+                        try {
+                            const url = new URL(this.ajaxUrl, window.location.origin);
+                            const term = (q || '').trim();
+                            if (term !== '') {
+                                url.searchParams.set('q', term);
+                                url.searchParams.set('term', term);
+                            }
+                            const res = await fetch(url.toString(), {
+                                credentials: 'same-origin',
+                                headers: {
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'Accept': 'application/json',
+                                },
+                            });
+                            if (!res.ok) {
+                                this.options = [];
+                                this.errorMsg = `Error HTTP ${res.status} al consultar clientes.`;
+                                return;
+                            }
+                            const contentType = res.headers.get('content-type') || '';
+                            if (!contentType.includes('application/json')) {
+                                this.options = [];
+                                this.errorMsg = 'La ruta no devolvió JSON (revisa sesión/middleware).';
+                                return;
+                            }
+                            const data = await res.json();
+                            const rows = Array.isArray(data)
+                                ? data
+                                : (data.results || data.data || data.clientes || data.items || []);
+                            this.options = rows.map((r) => {
+                                if (typeof r === 'string') return { value: r, label: r };
+                                const label = String(r.text ?? r.label ?? r.nom_remitente ?? r.name ?? r.id ?? '').trim();
+                                const value = String(r.nom_remitente ?? r.value ?? r.text ?? r.id ?? '').trim();
+                                return { value, label };
+                            }).filter((o) => o.value !== '' && o.label !== '');
+                        } catch (e) {
+                            console.error('fetchClientes error:', e);
+                            this.options = [];
+                            this.errorMsg = 'No se pudo cargar el listado de clientes.';
+                        } finally {
+                            this.loading = false;
+                        }
+                    },
+                    selectOption(opt) {
+                        this.selected = opt.value;
+                        this.open = false;
+                        const wireEl = this.$root.closest('[wire\\:id]');
+                        const wireId = wireEl?.getAttribute('wire:id');
+                        const wire = window.Livewire?.find(wireId);
+                        if (wire) {
+                            wire.set('nom_remitente', opt.value, true);
+                            if (typeof wire.selectCliente === 'function') {
+                                wire.selectCliente(opt.value);
+                            }
+                        }
+                    },
+                    summaryText() {
+                        return this.selected || 'Busca o selecciona un cliente...';
+                    },
+                }));
+            });
+        </script>
+    @endonce
 </div>

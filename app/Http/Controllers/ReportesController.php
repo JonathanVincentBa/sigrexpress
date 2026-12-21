@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ReportesController extends Controller
@@ -24,25 +25,14 @@ class ReportesController extends Controller
             ? collect([(object) ['nom_remitente' => $selectedRemitente]])
             : collect();
 
-        $ciudades = DB::table('ciudad')
-            ->where('estado', '1')
-            ->orderBy('descripcion', 'asc')
-            ->get();
-
-        $sucursales = DB::table('sucursal')
-            ->where('estado', '1')
-            ->whereNull('deleted_at')
-            ->whereNotNull('nombre')
-            ->where('nombre', '!=', '')
-            ->orderBy('nombre', 'asc')
-            ->get();
+        $opcionesUbicaciones = $this->reportService->opcionesUbicaciones();
 
         $usuarios = DB::table('users')
             ->where('estado', '1')
             ->orderBy('name', 'asc')
             ->get();
 
-        return view('reports.index', compact('personas', 'ciudades', 'sucursales', 'usuarios'));
+        return view('reports.index', compact('personas', 'opcionesUbicaciones', 'usuarios'));
     }
 
     public function buscarClientes(Request $request): JsonResponse
@@ -104,15 +94,25 @@ class ReportesController extends Controller
         @ini_set('memory_limit', '1024M');
         @set_time_limit(180);
 
+        $esSeleccionCombinada = $request->exists('ubicaciones_origen') || $request->exists('ubicaciones_destino');
         $validated = $request->validate([
             'tipo_reporte' => 'required|string',
             'formato' => 'required|in:pdf,excel',
             'fecha_inicio' => 'required|date',
             'fecha_final' => 'required|date|after_or_equal:fecha_inicio',
             'nom_remitente' => 'nullable|string|max:150',
-            'ciudad_origen' => 'nullable',
+            'ciudad_origen' => $esSeleccionCombinada ? 'nullable' : 'required_if:tipo_reporte,manifiesto_origen|nullable',
             'ciudad_origen.*' => 'string|max:100',
-            'ciudad_destino' => 'nullable|array',
+            'ciudad_destino' => $esSeleccionCombinada ? 'nullable|array' : 'required_if:tipo_reporte,manifiesto_destino|nullable|array',
+            'ciudad_destino.*' => 'string|max:100',
+            'agencias_origen' => 'nullable|array',
+            'agencias_origen.*' => 'integer|distinct',
+            'agencias_destino' => 'nullable|array',
+            'agencias_destino.*' => 'integer|distinct',
+            'ubicaciones_origen' => 'nullable|array',
+            'ubicaciones_origen.*' => 'required|string|distinct|max:40',
+            'ubicaciones_destino' => 'nullable|array',
+            'ubicaciones_destino.*' => 'required|string|distinct|max:40',
             'id_users' => 'nullable|integer',
             'id_sucursal' => 'nullable|integer',
         ], [
@@ -120,8 +120,54 @@ class ReportesController extends Controller
         ]);
 
         $tipo = $validated['tipo_reporte'];
+        $validated['origen_legacy'] = isset($validated['ciudad_origen']) && ! is_array($validated['ciudad_origen']);
         $validated['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
         $validated['ciudad_destino'] = $this->normalizarLista($validated['ciudad_destino'] ?? []);
+        $direccionCiudad = $this->reportService->direccionCiudad($tipo);
+        if ($direccionCiudad !== null && $esSeleccionCombinada) {
+            $campoObligatorio = 'ubicaciones_'.$direccionCiudad;
+            if (empty($validated[$campoObligatorio])) {
+                throw ValidationException::withMessages([$campoObligatorio => 'Selecciona al menos una ciudad o agencia.']);
+            }
+
+            $opciones = $this->reportService->opcionesUbicaciones();
+            foreach (['origen', 'destino'] as $direccion) {
+                $campo = 'ubicaciones_'.$direccion;
+                $resueltas = $this->reportService->resolverUbicaciones($validated[$campo] ?? [], $campo, $opciones);
+                $validated['ubicaciones_resueltas_'.$direccion] = $resueltas;
+                $validated['ciudad_'.$direccion] = array_column($resueltas, 'etiqueta');
+            }
+        } elseif (in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true)) {
+            $campoObligatorio = $tipo === 'manifiesto_origen' ? 'ciudad_origen' : 'ciudad_destino';
+            if ($validated[$campoObligatorio] === []) {
+                throw ValidationException::withMessages([$campoObligatorio => 'Selecciona al menos una ciudad.']);
+            }
+
+            $ids = array_merge($validated['agencias_origen'] ?? [], $validated['agencias_destino'] ?? []);
+            $agencias = DB::table('sucursal as s')
+                ->join('ciudad as c', 'c.id_ciudad', '=', 's.id_ciudad')
+                ->whereIn('s.id_sucursal', $ids)
+                ->where('s.estado', '1')
+                ->whereNull('s.deleted_at')
+                ->get(['s.id_sucursal', 's.nombre', 'c.descripcion'])
+                ->keyBy('id_sucursal');
+
+            foreach (['origen', 'destino'] as $direccion) {
+                $campo = 'agencias_'.$direccion;
+                $ciudades = $validated['ciudad_'.$direccion];
+                $seleccionadas = collect($validated[$campo] ?? [])->map(function ($id) use ($agencias, $ciudades, $campo) {
+                    $agencia = $agencias->get($id);
+                    if (! $agencia || ! in_array($agencia->descripcion, $ciudades, true)) {
+                        throw ValidationException::withMessages([$campo => 'La agencia debe pertenecer a una ciudad seleccionada.']);
+                    }
+
+                    return $agencia;
+                });
+                $validated[$campo.'_etiquetas'] = $seleccionadas
+                    ->map(fn ($agencia) => $agencia->nombre.' - '.$agencia->descripcion)
+                    ->all();
+            }
+        }
         $actor = Auth::user();
         if ($tipo === 'cierres_diarios' && $actor instanceof User && $actor->isBranchRestricted()) {
             $validated['id_sucursal'] = $actor->id_sucursal;

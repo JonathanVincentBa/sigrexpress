@@ -38,7 +38,6 @@
             'anuladas' => ['label' => 'Reporte de guías anuladas', 'bloque' => 'ninguno'],
         ];
         $tipoActual = old('tipo_reporte', '');
-        $oldDestinos = array_map('strval', (array) old('ciudad_destino', []));
     @endphp
 
     <style>
@@ -412,34 +411,20 @@
                             Selecciona un manifiesto, reporte al cobro o por sucursal en el Bloque 01.
                         </div>
 
-                        <div class="field" id="wrap-origen" style="display: none;">
-                            <label for="ciudad_origen">Ciudad / Sucursal de origen <span
-                                    style="color:#b42318">*</span></label>
-                            <select name="ciudad_origen" id="ciudad_origen"
-                                data-placeholder="-- Busca ciudad de origen --">
-                                <option value="">-- Busca ciudad de origen --</option>
-                                @foreach ($sucursales as $suc)
-                                    <option value="{{ $suc->nombre }}"
-                                        {{ old('ciudad_origen') === $suc->nombre ? 'selected' : '' }}>
-                                        {{ $suc->nombre }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-
-                        <div class="field" id="wrap-destino" style="display: none;">
-                            <label for="ciudad_destino">Ciudades de destino (múltiple) <span
-                                    style="color:#b42318">*</span></label>
-                            <select name="ciudad_destino[]" id="ciudad_destino"
-                                data-placeholder="-- Busca y marca ciudades --" multiple>
-                                @foreach ($ciudades as $ciu)
-                                    <option value="{{ $ciu->descripcion }}"
-                                        {{ in_array((string) $ciu->descripcion, $oldDestinos, true) ? 'selected' : '' }}>
-                                        {{ $ciu->descripcion }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
+                        @foreach (['origen', 'destino'] as $direccion)
+                            <div class="field" id="wrap-ubicaciones-{{ $direccion }}" style="display: none;">
+                                <label for="ubicaciones_{{ $direccion }}">Ciudad y agencia de {{ $direccion }} (múltiple)</label>
+                                <select name="ubicaciones_{{ $direccion }}[]" id="ubicaciones_{{ $direccion }}" data-placeholder="Busca ciudad o agencia de {{ $direccion }}" multiple size="8" disabled>
+                                    @foreach ($opcionesUbicaciones as $valor => $opcion)
+                                        <option value="{{ $valor }}" {{ in_array($valor, (array) old('ubicaciones_'.$direccion, []), true) ? 'selected' : '' }}>{{ $opcion['etiqueta'] }}</option>
+                                    @endforeach
+                                </select>
+                                <small>Mantén Ctrl (o Cmd) para seleccionar varias opciones.</small>
+                                <button type="button" class="button secondary" data-limpiar-ubicaciones="{{ $direccion }}">
+                                    Limpiar {{ $direccion }}
+                                </button>
+                            </div>
+                        @endforeach
                     </div>
 
                     {{-- BLOQUE 04: Usuario de Caja --}}
@@ -511,16 +496,23 @@
                 };
                 const wraps = {
                     cliente: document.getElementById('wrap-cliente'),
-                    origen: document.getElementById('wrap-origen'),
-                    destino: document.getElementById('wrap-destino'),
                     usuario: document.getElementById('wrap-usuario'),
                 };
                 const inputs = {
                     cliente: document.getElementById('nom_remitente'),
-                    origen: document.getElementById('ciudad_origen'),
-                    destino: document.getElementById('ciudad_destino'),
                     usuario: document.getElementById('id_users'),
                 };
+                const ubicaciones = {
+                    origen: document.getElementById('ubicaciones_origen'),
+                    destino: document.getElementById('ubicaciones_destino'),
+                };
+                document.querySelectorAll('[data-limpiar-ubicaciones]').forEach(button => {
+                    button.addEventListener('click', () => {
+                        const select = ubicaciones[button.dataset.limpiarUbicaciones];
+                        Array.from(select.options).forEach(option => { option.selected = false; });
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                    });
+                });
 
                 function setCardState(key, enabled, lockMessage) {
                     if (!cards[key] || !pills[key] || !locks[key]) return;
@@ -562,16 +554,28 @@
 
                     if (resetUnused) {
                         clearFilterValue('cliente', hasType && filtro === 'cliente');
-                        clearFilterValue('origen', hasType && filtro === 'origen');
-                        clearFilterValue('destino', hasType && filtro === 'destino');
                         clearFilterValue('usuario', hasType && filtro === 'usuario');
+                        ['origen', 'destino'].forEach(direccion => {
+                            if (filtro !== direccion) {
+                                const select = ubicaciones[direccion];
+                                Array.from(select.options).forEach(option => { option.selected = false; });
+                                select.dispatchEvent(new Event('change', { bubbles: true }));
+                            }
+                        });
                     }
 
                     setCardState('b2', false, 'Selecciona un reporte por cliente en el Bloque 01 para habilitar este filtro.');
                     setCardState('b3', false, 'Selecciona un manifiesto, reporte al cobro o por sucursal en el Bloque 01.');
                     setCardState('b4', false, 'Selecciona "Cierre de caja diario por usuario" en el Bloque 01 para habilitar este filtro.');
 
-                    if (!hasType) return;
+                    if (!hasType) {
+                        ['origen', 'destino'].forEach(direccion => {
+                            document.getElementById('wrap-ubicaciones-' + direccion).style.display = 'none';
+                            ubicaciones[direccion].disabled = true;
+                            ubicaciones[direccion].required = false;
+                        });
+                        return;
+                    }
 
                     if (filtro === 'cliente') {
                         setCardState('b2', true);
@@ -579,17 +583,19 @@
                         if (inputs.cliente) inputs.cliente.required = true;
                     } else if (filtro === 'origen') {
                         setCardState('b3', true);
-                        if (wraps.origen) wraps.origen.style.display = 'block';
-                        if (inputs.origen) inputs.origen.required = true;
                     } else if (filtro === 'destino') {
                         setCardState('b3', true);
-                        if (wraps.destino) wraps.destino.style.display = 'block';
-                        if (inputs.destino) inputs.destino.required = true;
                     } else if (filtro === 'usuario') {
                         setCardState('b4', true);
                         if (wraps.usuario) wraps.usuario.style.display = 'block';
                         if (inputs.usuario) inputs.usuario.required = true;
                     }
+                    ['origen', 'destino'].forEach(direccion => {
+                        const habilitada = filtro === direccion;
+                        document.getElementById('wrap-ubicaciones-' + direccion).style.display = habilitada ? 'block' : 'none';
+                        ubicaciones[direccion].disabled = !habilitada;
+                        ubicaciones[direccion].required = habilitada && filtro === direccion;
+                    });
                 }
 
                 function syncDates() {

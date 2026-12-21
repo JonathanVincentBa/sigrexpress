@@ -22,6 +22,7 @@ use App\Models\Sucursal;
 use App\Models\User;
 use App\Models\Vehiculo;
 use App\Services\GuideReportService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Database\Seeders\AdminUserSeeder;
 use Database\Seeders\NormalizeLegacyBranchCitySeeder;
 use Database\Seeders\OperationalDemoSeeder;
@@ -160,6 +161,40 @@ it('renders the controller-based report page with the Select2 customer search en
         ->assertOk()
         ->assertSee('data-placeholder="Cliente"', false)
         ->assertSee('data-ajax-url="'.route('reports.clientes.buscar').'"', false);
+});
+
+it('provides the same combined location options in the controller report form', function () {
+    [$branch, , , $city] = createGuideReferences();
+    $cityWithoutBranch = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+
+    $this->actingAs($user)->get(route('reports.controller'))
+        ->assertOk()
+        ->assertSee('name="ubicaciones_origen[]"', false)
+        ->assertSee('name="ubicaciones_destino[]"', false)
+        ->assertSee('value="'.$city->id_ciudad.':'.$branch->id_sucursal.'"', false)
+        ->assertSee('value="'.$cityWithoutBranch->id_ciudad.':0"', false)
+        ->assertSee($city->descripcion.' - '.$branch->nombre)
+        ->assertDontSee('name="ciudad_destino[]"', false);
+});
+
+it('loads combined city and agency options without per-city queries', function () {
+    [$branch] = createGuideReferences();
+    foreach (['CUENCA', 'AMBATO', 'LOJA'] as $name) {
+        $city = Ciudad::query()->create(['descripcion' => $name, 'estado' => '1']);
+        $copy = $branch->replicate()->fill(['id_ciudad' => $city->id_ciudad, 'nombre' => 'Agencia '.$name]);
+        $copy->save();
+    }
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $options = app(GuideReportService::class)->opcionesUbicaciones();
+    $queryCount = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    expect($options)->toHaveCount(4)
+        ->and($queryCount)->toBeLessThanOrEqual(2);
 });
 
 it('shows validation messages in Spanish', function () {
@@ -453,29 +488,30 @@ it('selects a report customer through the AJAX selector', function () {
 });
 
 it('lets secretaries pick several origin and destination cities like administrators', function () {
-    [$branch] = createGuideReferences();
+    [$branch, , , $city] = createGuideReferences();
+    $cuenca = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $loja = Ciudad::query()->create(['descripcion' => 'Loja', 'estado' => '1']);
+    $assigned = $city->id_ciudad.':'.$branch->id_sucursal;
     $secretary = User::factory()->create(['id_sucursal' => $branch->id_sucursal]);
     $secretary->assignRole(Role::query()->firstOrCreate(['name' => 'secretaria', 'guard_name' => 'web']));
     $this->actingAs($secretary);
 
     Livewire::test(ReportesManager::class)
         ->set('tipo_reporte', 'manifiesto_origen')
-        ->assertSet('ciudad_origen', ['Quito'])
-        ->call('toggleCiudadOrigen', 'Cuenca')
-        ->assertSet('ciudad_origen', ['Quito', 'Cuenca'])
-        ->call('removeCiudadOrigen', 'Quito')
-        ->assertSet('ciudad_origen', ['Cuenca'])
-        ->call('clearCiudadesOrigen')
-        ->assertSet('ciudad_origen', [])
+        ->assertSet('ubicaciones_origen', [$assigned])
+        ->set('ubicaciones_origen', [$assigned, $cuenca->id_ciudad.':0'])
+        ->call('removeUbicacionOrigen', $assigned)
+        ->assertSet('ubicaciones_origen', [$cuenca->id_ciudad.':0'])
+        ->call('clearUbicacionesOrigen')
+        ->assertSet('ubicaciones_origen', [])
         ->call('generar', 'pdf')
-        ->assertHasErrors(['ciudad_origen' => 'required'])
+        ->assertHasErrors(['ubicaciones_origen' => 'required'])
         ->set('tipo_reporte', 'manifiesto_destino')
-        ->assertSet('ciudad_destino', ['Quito'])
-        ->call('toggleCiudadDestino', 'Loja')
-        ->assertSet('ciudad_destino', ['Quito', 'Loja'])
-        ->call('removeCiudadDestino', 'Quito')
-        ->call('clearCiudadesDestino')
-        ->assertSet('ciudad_destino', []);
+        ->assertSet('ubicaciones_destino', [$assigned])
+        ->set('ubicaciones_destino', [$assigned, $loja->id_ciudad.':0'])
+        ->call('removeUbicacionDestino', $assigned)
+        ->call('clearUbicacionesDestino')
+        ->assertSet('ubicaciones_destino', []);
 });
 
 it('filters manifests by every selected origin or destination city', function () {
@@ -495,6 +531,487 @@ it('filters manifests by every selected origin or destination city', function ()
         ->toBe([$guides[0]->id_cabecera, $guides[1]->id_cabecera])
         ->and($destinations['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->sort()->values()->all())
         ->toBe([$guides[1]->id_cabecera, $guides[2]->id_cabecera]);
+});
+
+it('filters both manifest directions by agency per city without excluding cities without agencies', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $otherBranch = $branch->replicate()->fill(['nombre' => 'Otra agencia Quito']);
+    $otherBranch->save();
+    $destination = Ciudad::query()->create(['descripcion' => 'CUENCA', 'estado' => '1']);
+    $destinationBranch = $branch->replicate()->fill(['id_ciudad' => $destination->id_ciudad, 'nombre' => 'Agencia Cuenca']);
+    $destinationBranch->save();
+    $otherDestinationBranch = $branch->replicate()->fill(['id_ciudad' => $destination->id_ciudad, 'nombre' => 'Otra agencia Cuenca']);
+    $otherDestinationBranch->save();
+    $thirdDestinationBranch = $branch->replicate()->fill(['id_ciudad' => $destination->id_ciudad, 'nombre' => 'Tercera agencia Cuenca']);
+    $thirdDestinationBranch->save();
+    $cityWithoutAgency = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $attributes = ['estado' => '1', 'ciudad_destino' => $destination->descripcion];
+    $matching = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $attributes + ['num_guia' => 101, 'id_sucursal_destino' => $destinationBranch->id_sucursal]);
+    createGuideRecord($user, $otherBranch, $reason, $payment, $city, $person, $attributes + ['num_guia' => 102, 'id_sucursal_destino' => $destinationBranch->id_sucursal]);
+    $secondMatching = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $attributes + ['num_guia' => 103, 'id_sucursal_destino' => $otherDestinationBranch->id_sucursal]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, $attributes + ['num_guia' => 105, 'id_sucursal_destino' => $thirdDestinationBranch->id_sucursal]);
+    $withoutAgency = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'estado' => '1', 'num_guia' => 104, 'ciudad_destino' => $cityWithoutAgency->descripcion, 'id_sucursal_destino' => null,
+    ]);
+
+    $report = app(GuideReportService::class)->obtenerDatos('manifiesto_origen', [
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ciudad_origen' => [$city->descripcion],
+        'agencias_origen' => [(string) $branch->id_sucursal],
+        'ciudad_destino' => [$destination->descripcion, $cityWithoutAgency->descripcion],
+        'agencias_destino' => [(string) $destinationBranch->id_sucursal, (string) $otherDestinationBranch->id_sucursal],
+    ]);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$matching->id_cabecera, $secondMatching->id_cabecera, $withoutAgency->id_cabecera])
+        ->and($report['guias']->last()->destino_completo)->toBe('LOJA')
+        ->and($report['guias']->first()->destino_completo)->toContain($destinationBranch->nombre, 'CUENCA');
+});
+
+it('shows combined manifest options and keeps the selected values reactive', function () {
+    [$branch, , , $city] = createGuideReferences();
+    $emptyCity = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'manifiesto_origen')
+        ->assertSee($city->descripcion.' - '.$branch->nombre)
+        ->assertSee('wire:model.live="ubicaciones_origen"', false)
+        ->assertDontSee('wire:model.live="ubicaciones_destino"', false)
+        ->assertDontSee('wire:model.live="agencias_origen"', false)
+        ->assertSee('value="'.$emptyCity->id_ciudad.':0"', false)
+        ->assertDontSee('value="'.$city->id_ciudad.':0"', false)
+        ->set('ubicaciones_origen', [$city->id_ciudad.':'.$branch->id_sucursal, $emptyCity->id_ciudad.':0'])
+        ->set('ubicaciones_origen', [$emptyCity->id_ciudad.':0'])
+        ->assertSet('ubicaciones_origen', [$emptyCity->id_ciudad.':0'])
+        ->set('tipo_reporte', 'anuladas')
+        ->assertSet('ubicaciones_origen', []);
+});
+
+it('removes and clears combined location selections for each manifest', function (string $reportType, string $direction) {
+    [$branch, , , $city] = createGuideReferences();
+    $cityWithoutBranch = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $branchOption = $city->id_ciudad.':'.$branch->id_sucursal;
+    $cityOption = $cityWithoutBranch->id_ciudad.':0';
+    $field = 'ubicaciones_'.$direction;
+    $remove = $direction === 'origen' ? 'removeUbicacionOrigen' : 'removeUbicacionDestino';
+    $clear = $direction === 'origen' ? 'clearUbicacionesOrigen' : 'clearUbicacionesDestino';
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', $reportType)
+        ->set($field, [$branchOption, $cityOption])
+        ->assertSee('aria-label="Quitar LOJA de '.$direction.'"', false)
+        ->assertSee('Limpiar '.$direction.' (2)')
+        ->call($remove, $cityOption)
+        ->assertSet($field, [$branchOption])
+        ->assertDontSee('aria-label="Quitar LOJA de '.$direction.'"', false)
+        ->call($clear)
+        ->assertSet($field, []);
+})->with([
+    ['manifiesto_origen', 'origen'],
+    ['manifiesto_destino', 'destino'],
+]);
+
+it('shows only destination and ignores hidden origins for a destination manifest', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $otherBranch = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $otherBranch->save();
+    $first = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 821, 'estado' => '1', 'ciudad_destino' => $branch->nombre,
+    ]);
+    $second = createGuideRecord($user, $otherBranch, $reason, $payment, $city, $person, [
+        'num_guia' => 822, 'estado' => '1', 'ciudad_destino' => $branch->nombre,
+    ]);
+    $origin = $city->id_ciudad.':'.$branch->id_sucursal;
+    $pdf = app('dompdf.wrapper');
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $second): bool {
+            return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
+                $first->id_cabecera, $second->id_cabecera,
+            ] && $data['filtros']['ciudad_origen'] === [];
+        }))
+        ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
+
+    $this->actingAs($user);
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'manifiesto_origen')
+        ->set('ubicaciones_origen', [$origin])
+        ->assertSee('wire:model.live="ubicaciones_origen"', false)
+        ->assertDontSee('wire:model.live="ubicaciones_destino"', false)
+        ->set('tipo_reporte', 'manifiesto_destino')
+        ->assertSet('ubicaciones_origen', [])
+        ->assertDontSee('wire:model.live="ubicaciones_origen"', false)
+        ->assertSee('wire:model.live="ubicaciones_destino"', false)
+        ->set('ubicaciones_origen', [$origin])
+        ->set('ubicaciones_destino', [$origin])
+        ->call('generar', 'pdf')
+        ->assertHasNoErrors()
+        ->assertFileDownloaded();
+});
+
+it('shows only origin and ignores hidden destinations for an origin manifest', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $loja = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $first = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 831, 'estado' => '1', 'ciudad_destino' => 'LOJA',
+    ]);
+    $second = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 832, 'estado' => '1', 'ciudad_destino' => 'CUENCA',
+    ]);
+    $origin = $city->id_ciudad.':'.$branch->id_sucursal;
+    $destination = $loja->id_ciudad.':0';
+    $pdf = app('dompdf.wrapper');
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $second): bool {
+            return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
+                $first->id_cabecera, $second->id_cabecera,
+            ] && $data['filtros']['ciudad_destino'] === [];
+        }))
+        ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
+
+    $this->actingAs($user);
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'manifiesto_destino')
+        ->set('ubicaciones_destino', [$destination])
+        ->set('tipo_reporte', 'manifiesto_origen')
+        ->assertSet('ubicaciones_destino', [])
+        ->assertDontSee('wire:model.live="ubicaciones_destino"', false)
+        ->assertSee('wire:model.live="ubicaciones_origen"', false)
+        ->set('ubicaciones_destino', [$destination])
+        ->set('ubicaciones_origen', [$origin])
+        ->call('generar', 'pdf')
+        ->assertHasNoErrors()
+        ->assertFileDownloaded();
+});
+
+it('downloads an origin manifest from Livewire with a combined location filter', function () {
+    [$branch, , , $city] = createGuideReferences();
+    $this->actingAs(User::factory()->create());
+
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'manifiesto_origen')
+        ->set('ubicaciones_origen', [$city->id_ciudad.':'.$branch->id_sucursal])
+        ->call('generar', 'pdf')
+        ->assertHasNoErrors()
+        ->assertFileDownloaded();
+});
+
+it('filters combined manifest locations using their city and branch identities', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $otherBranch = $branch->replicate()->fill(['nombre' => 'Otra agencia Quito']);
+    $otherBranch->save();
+    $noBranchCity = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $destination = Ciudad::query()->create(['descripcion' => 'CUENCA', 'estado' => '1']);
+    $destBranch = $branch->replicate()->fill(['id_ciudad' => $destination->id_ciudad, 'nombre' => 'Agencia Cuenca']);
+    $destBranch->save();
+    $matched = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 301, 'estado' => '1', 'ciudad_destino' => 'CUENCA', 'id_sucursal_destino' => $destBranch->id_sucursal,
+    ]);
+    createGuideRecord($user, $otherBranch, $reason, $payment, $city, $person, [
+        'num_guia' => 302, 'estado' => '1', 'ciudad_destino' => 'CUENCA', 'id_sucursal_destino' => $destBranch->id_sucursal,
+    ]);
+    $historical = createGuideRecord($user, $otherBranch, $reason, $payment, $city, $person, [
+        'num_guia' => 303, 'estado' => '1', 'ciudad_origen' => 'LOJA', 'ciudad_destino' => 'CUENCA', 'id_sucursal_destino' => $destBranch->id_sucursal,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 304, 'estado' => '1', 'ciudad_destino' => 'LOJA', 'id_sucursal_destino' => null,
+    ]);
+    $service = app(GuideReportService::class);
+    $options = $service->opcionesUbicaciones();
+
+    $report = $service->obtenerDatos('manifiesto_origen', [
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ubicaciones_resueltas_origen' => $service->resolverUbicaciones([
+            $city->id_ciudad.':'.$branch->id_sucursal, $noBranchCity->id_ciudad.':0',
+        ], 'ubicaciones_origen', $options),
+        'ubicaciones_resueltas_destino' => $service->resolverUbicaciones([
+            $destination->id_ciudad.':'.$destBranch->id_sucursal,
+        ], 'ubicaciones_destino', $options),
+    ]);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$matched->id_cabecera, $historical->id_cabecera])
+        ->and($report['guias']->first()->origen_completo)->toBe($city->descripcion.' - '.$branch->nombre)
+        ->and($report['guias']->first()->destino_completo)->toBe('CUENCA - '.$destBranch->nombre)
+        ->and($report['guias']->last()->origen_completo)->toBe('LOJA');
+
+    $html = view('reports.pdf.plantilla_maestra', [
+        'titulo' => 'Manifiesto',
+        'filtros' => [
+            'fecha_inicio' => now()->toDateString(),
+            'fecha_final' => now()->toDateString(),
+            'ciudad_origen' => [$city->descripcion.' - '.$branch->nombre, 'LOJA'],
+        ],
+        'tipo' => 'manifiesto_origen',
+        ...$report,
+    ])->render();
+    expect($html)->toContain($city->descripcion.' - '.$branch->nombre, 'CUENCA - '.$destBranch->nombre, '>LOJA<');
+});
+
+it('rejects forged combined locations and generates a pdf for valid mixed selections', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $emptyCity = Ciudad::query()->create(['descripcion' => 'TULCAN', 'estado' => '1']);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, ['estado' => '1']);
+    $this->actingAs($user);
+    $payload = [
+        'tipo_reporte' => 'manifiesto_origen', 'formato' => 'pdf',
+        'fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString(),
+        'ubicaciones_origen' => [$city->id_ciudad.':0'],
+    ];
+
+    $this->post(route('reports.generar'), $payload)->assertSessionHasErrors('ubicaciones_origen');
+    $this->post(route('reports.generar'), array_replace($payload, [
+        'ubicaciones_origen' => [$emptyCity->id_ciudad.':'.$branch->id_sucursal],
+    ]))->assertSessionHasErrors('ubicaciones_origen');
+    $response = $this->post(route('reports.generar'), array_replace($payload, [
+        'ubicaciones_origen' => [$city->id_ciudad.':'.$branch->id_sucursal, $emptyCity->id_ciudad.':0'],
+    ]));
+    $response->assertOk()->assertHeader('content-type', 'application/pdf');
+    expect($response->getContent())->toStartWith('%PDF');
+});
+
+it('matches multiple destination agencies and a city without an agency in one selection', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $second = $branch->replicate()->fill(['nombre' => 'Segunda agencia', 'estado' => '0']);
+    $second->save();
+    $third = $branch->replicate()->fill(['nombre' => 'Tercera agencia']);
+    $third->save();
+    $withoutAgency = Ciudad::query()->create(['descripcion' => 'TULCAN', 'estado' => '1']);
+    $guides = collect([$branch, $second, $third])->map(fn ($destination, $index) => createGuideRecord(
+        $user, $branch, $reason, $payment, $city, $person,
+        ['estado' => '1', 'num_guia' => 401 + $index, 'ciudad_destino' => $destination->nombre, 'id_sucursal_destino' => $destination->id_sucursal],
+    ));
+    $historical = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'estado' => '1', 'num_guia' => 404, 'ciudad_destino' => 'TULCAN', 'id_sucursal_destino' => null,
+    ]);
+    $service = app(GuideReportService::class);
+    $options = $service->opcionesUbicaciones();
+
+    $report = $service->obtenerDatos('manifiesto_destino', [
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ubicaciones_resueltas_origen' => [],
+        'ubicaciones_resueltas_destino' => $service->resolverUbicaciones([
+            $city->id_ciudad.':'.$branch->id_sucursal,
+            $city->id_ciudad.':'.$second->id_sucursal,
+            $withoutAgency->id_ciudad.':0',
+        ], 'ubicaciones_destino', $options),
+    ]);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$guides[0]->id_cabecera, $guides[1]->id_cabecera, $historical->id_cabecera])
+        ->and($report['guias']->last()->destino_completo)->toBe('TULCAN');
+});
+
+it('uses destination agency names from the selection when generating the manifest pdf', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $ambato = Ciudad::query()->create(['descripcion' => 'AMBATO', 'estado' => '1']);
+    $agency = $branch->replicate()->fill(['id_ciudad' => $ambato->id_ciudad, 'nombre' => 'BODEGA A2']);
+    $agency->save();
+    $other = $branch->replicate()->fill(['id_ciudad' => $ambato->id_ciudad, 'nombre' => 'BODEGA A3']);
+    $other->save();
+    $loja = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+
+    $first = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 811, 'estado' => '1', 'ciudad_destino' => '  ambato - bodega a2  ', 'id_sucursal_destino' => null,
+    ]);
+    $second = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 812, 'estado' => '1', 'ciudad_destino' => 'BODEGA A2', 'id_sucursal_destino' => $other->id_sucursal,
+    ]);
+    $cityOnly = createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 813, 'estado' => '1', 'ciudad_destino' => 'LOJA', 'id_sucursal_destino' => null,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 814, 'estado' => '1', 'ciudad_destino' => 'BODEGA A3', 'id_sucursal_destino' => $agency->id_sucursal,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 815, 'estado' => '0', 'ciudad_destino' => 'BODEGA A2',
+    ]);
+    createGuideRecord($user, $other, $reason, $payment, $city, $person, [
+        'num_guia' => 816, 'estado' => '1', 'ciudad_destino' => 'BODEGA A2',
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 817, 'estado' => '1', 'ciudad_destino' => 'BODEGA A2', 'fecha_emision' => now()->subDays(2),
+    ]);
+
+    $pdf = app('dompdf.wrapper');
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $second, $cityOnly): bool {
+            return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
+                $first->id_cabecera, $second->id_cabecera, $cityOnly->id_cabecera,
+            ] && $data['filtros']['ciudad_destino'] === ['AMBATO - BODEGA A2', 'LOJA'];
+        }))
+        ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
+
+    $this->actingAs($user)->post(route('reports.generar'), [
+        'tipo_reporte' => 'manifiesto_destino',
+        'formato' => 'pdf',
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ubicaciones_origen' => [$city->id_ciudad.':'.$branch->id_sucursal],
+        'ubicaciones_destino' => [$ambato->id_ciudad.':'.$agency->id_sucursal, $loja->id_ciudad.':0'],
+    ])->assertOk()->assertHeader('content-type', 'application/pdf');
+});
+
+it('applies combined city and agency filters to every city report and its pdf', function (string $tipo, string $direccion, string $estado, int $pagoId) {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, , $city, , , $person] = createGuideReferences();
+    $cashOnDelivery = FormasPago::query()->create(['descripcion' => 'Al cobro', 'estado' => '1']);
+    $invoice = FormasPago::query()->create(['descripcion' => 'Por facturar', 'estado' => '1']);
+    $payment = $pagoId === 2 ? $cashOnDelivery : $invoice;
+    $otherBranch = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $otherBranch->save();
+    $emptyCity = Ciudad::query()->create(['descripcion' => 'LOJA', 'estado' => '1']);
+    $branchColumn = $direccion === 'origen' ? 'id_sucursal' : 'id_sucursal_destino';
+    $cityColumn = 'ciudad_'.$direccion;
+    $common = ['estado' => '1', 'estatus_cobro' => $estado];
+    $matched = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $common + [
+        'num_guia' => 701, $branchColumn => $branch->id_sucursal, $cityColumn => $city->descripcion, 'valor_guia' => 11,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, $common + [
+        'num_guia' => 702, $branchColumn => $otherBranch->id_sucursal, $cityColumn => $city->descripcion, 'valor_guia' => 90,
+    ]);
+    $cityOnly = createGuideRecord($user, $branch, $reason, $payment, $city, $person, $common + [
+        'num_guia' => 703, $branchColumn => $direccion === 'origen' ? $otherBranch->id_sucursal : null,
+        $cityColumn => $emptyCity->descripcion, 'valor_guia' => 7,
+    ]);
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+        'num_guia' => 704, 'estado' => '1', 'estatus_cobro' => $estado === 'Pendiente' ? 'Cancelado' : 'Pendiente',
+        $branchColumn => $branch->id_sucursal, $cityColumn => $city->descripcion,
+    ]);
+    $selection = [$city->id_ciudad.':'.$branch->id_sucursal, $emptyCity->id_ciudad.':0'];
+    $service = app(GuideReportService::class);
+    $resolved = $service->resolverUbicaciones($selection, 'ubicaciones_'.$direccion, $service->opcionesUbicaciones());
+    $filtros = [
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ubicaciones_resueltas_origen' => $direccion === 'origen' ? $resolved : [],
+        'ubicaciones_resueltas_destino' => $direccion === 'destino' ? $resolved : [],
+    ];
+
+    $report = $service->obtenerDatos($tipo, $filtros);
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$matched->id_cabecera, $cityOnly->id_cabecera])
+        ->and((float) $report['total_valor'])->toBe(18.0)
+        ->and($report['total_guias'])->toBe(2)
+        ->and($report['guias']->first()->{$direccion.'_completo'})->toBe($city->descripcion.' - '.$branch->nombre)
+        ->and($report['guias']->last()->{$direccion.'_completo'})->toBe('LOJA');
+
+    $this->actingAs($user);
+    Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', $tipo)
+        ->assertSee('wire:model.live="ubicaciones_'.$direccion.'"', false)
+        ->assertDontSee('wire:model.live="ubicaciones_'.($direccion === 'origen' ? 'destino' : 'origen').'"', false)
+        ->assertSee('data-placeholder="Busca ciudad o agencia de '.$direccion.'"', false)
+        ->set('ubicaciones_'.$direccion, $selection)
+        ->assertSee('aria-label="Quitar LOJA de '.$direccion.'"', false)
+        ->call($direccion === 'origen' ? 'removeUbicacionOrigen' : 'removeUbicacionDestino', $emptyCity->id_ciudad.':0')
+        ->assertSet('ubicaciones_'.$direccion, [$selection[0]])
+        ->call($direccion === 'origen' ? 'clearUbicacionesOrigen' : 'clearUbicacionesDestino')
+        ->assertSet('ubicaciones_'.$direccion, [])
+        ->call('generar', 'pdf')
+        ->assertHasErrors(['ubicaciones_'.$direccion => 'required'])
+        ->set('ubicaciones_'.$direccion, $selection)
+        ->call('generar', 'pdf')
+        ->assertHasNoErrors()
+        ->assertFileDownloaded();
+
+    $payload = [
+        'tipo_reporte' => $tipo,
+        'formato' => 'pdf',
+        'fecha_inicio' => $filtros['fecha_inicio'],
+        'fecha_final' => $filtros['fecha_final'],
+        'ubicaciones_'.$direccion => $selection,
+    ];
+    $this->post(route('reports.generar'), array_replace($payload, [
+        'ubicaciones_'.$direccion => [$emptyCity->id_ciudad.':'.$branch->id_sucursal],
+    ]))->assertSessionHasErrors('ubicaciones_'.$direccion);
+    $pdf = app('dompdf.wrapper');
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($direccion, $matched, $cityOnly, $city, $branch): bool {
+            return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$matched->id_cabecera, $cityOnly->id_cabecera]
+                && (float) $data['total_valor'] === 18.0
+                && $data['filtros']['ciudad_'.$direccion] === [$city->descripcion.' - '.$branch->nombre, 'LOJA'];
+        }))
+        ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
+    $response = $this->post(route('reports.generar'), $payload);
+    $response->assertOk()->assertHeader('content-type', 'application/pdf');
+    expect($response->getContent())->toStartWith('%PDF');
+})->with([
+    ['cobro_pendiente', 'destino', 'Pendiente', 2],
+    ['cobro_pagado', 'destino', 'Cancelado', 2],
+    ['sucursal_xfacturar_canceladas', 'origen', 'Cancelado', 3],
+    ['sucursal_xfacturar_xpagar', 'origen', 'Pendiente', 3],
+]);
+
+it('includes unrestricted origin cities alongside selected origin agencies', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $otherBranch = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $otherBranch->save();
+    $first = createGuideRecord($user, $branch, $reason, $payment, $city, $person, ['num_guia' => 201, 'estado' => '1']);
+    createGuideRecord($user, $otherBranch, $reason, $payment, $city, $person, ['num_guia' => 202, 'estado' => '1']);
+    $historical = createGuideRecord($user, $otherBranch, $reason, $payment, $city, $person, ['num_guia' => 203, 'ciudad_origen' => 'LOJA', 'estado' => '1']);
+
+    $report = app(GuideReportService::class)->obtenerDatos('manifiesto_destino', [
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ciudad_origen' => [$city->descripcion, 'LOJA'],
+        'agencias_origen' => [$branch->id_sucursal],
+        'ciudad_destino' => [],
+        'agencias_destino' => [],
+    ]);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$first->id_cabecera, $historical->id_cabecera]);
+});
+
+it('rejects manifest agencies outside the selected city and produces a pdf for valid selections', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    createGuideRecord($user, $branch, $reason, $payment, $city, $person, ['estado' => '1']);
+    $this->actingAs($user);
+    $payload = [
+        'tipo_reporte' => 'manifiesto_origen',
+        'formato' => 'pdf',
+        'fecha_inicio' => now()->toDateString(),
+        'fecha_final' => now()->toDateString(),
+        'ciudad_origen' => ['OTRA'],
+        'agencias_origen' => [$branch->id_sucursal],
+    ];
+
+    $this->post(route('reports.generar'), $payload)->assertSessionHasErrors('agencias_origen');
+    $this->post(route('reports.generar'), array_replace($payload, [
+        'ciudad_origen' => ['   '],
+        'agencias_origen' => [],
+    ]))->assertSessionHasErrors('ciudad_origen.0');
+    $payload['ciudad_origen'] = [$city->descripcion];
+    $response = $this->post(route('reports.generar'), $payload);
+    $response->assertOk()->assertHeader('content-type', 'application/pdf');
+    expect($response->getContent())->toStartWith('%PDF');
+
+    $report = app(GuideReportService::class)->obtenerDatos('manifiesto_origen', $payload);
+    $html = view('reports.pdf.plantilla_maestra', [
+        'titulo' => 'Manifiesto',
+        'filtros' => $payload + ['agencias_origen_etiquetas' => [$branch->nombre.' - '.$city->descripcion]],
+        'tipo' => 'manifiesto_origen',
+        ...$report,
+    ])->render();
+    expect($html)->toContain($branch->nombre.' - '.$city->descripcion);
 });
 
 it('allows administrators to search inactive users for daily cash closure reports', function (string $roleName) {

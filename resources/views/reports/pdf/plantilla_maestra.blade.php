@@ -26,6 +26,8 @@
             @if(!empty($filtros['nom_remitente'])) | <strong>Cliente:</strong> {{ $filtros['nom_remitente'] }} @endif
             @if(!empty($filtros['ciudad_origen'])) | <strong>Origen:</strong> {{ implode(', ', (array) $filtros['ciudad_origen']) }} @endif
             @if(!empty($filtros['ciudad_destino'])) | <strong>Destinos:</strong> {{ implode(', ', $filtros['ciudad_destino']) }} @endif
+            @if(!empty($filtros['agencias_origen_etiquetas'])) | <strong>Agencias de origen:</strong> {{ implode(', ', $filtros['agencias_origen_etiquetas']) }} @endif
+            @if(!empty($filtros['agencias_destino_etiquetas'])) | <strong>Agencias de destino:</strong> {{ implode(', ', $filtros['agencias_destino_etiquetas']) }} @endif
             | <strong>Generado:</strong> {{ now()->format('d/m/Y H:i') }}
         </div>
     </div>
