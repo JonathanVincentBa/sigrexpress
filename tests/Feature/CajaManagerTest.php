@@ -311,6 +311,25 @@ it('lets a secretary edit a guide and its details from another agency in caja', 
         ->and($guide->fresh()->id_sucursal)->toBe($guide->id_sucursal);
 });
 
+it('preserves the cancelling user when a secretary edits an already cancelled guide', function () {
+    $creator = User::factory()->create();
+    $cashier = User::factory()->create();
+    $secretary = User::factory()->create();
+    $secretary->givePermissionTo(cajaTestPermission('cajas.gestionar'));
+    [$guide] = createCajaTestGuide($creator, 765432130);
+    $guide->update(['id_users_update' => $cashier->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => '2026-02-02 10:00:00']);
+
+    $this->actingAs($secretary);
+    Livewire::test(CajaManager::class)
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->set('edit_nota', 'Cambio administrativo')
+        ->call('guardarEdicion')
+        ->assertHasNoErrors();
+
+    expect($guide->fresh()->id_users_update)->toBe($cashier->id)
+        ->and($guide->fresh()->fecha_cancelacion->format('Y-m-d H:i:s'))->toBe('2026-02-02 10:00:00');
+});
+
 it('does not allow a non-secretary assigned to another agency to edit a guide in caja', function () {
     [$guide] = createCajaTestGuide(User::factory()->create(), 889990012);
     $other = Sucursal::query()->create([
@@ -474,6 +493,31 @@ it('uses the cancellation date in the managerial cash export', function () {
         ->and($export->map($report['guias']->first())[1])->toBe('02/02/2026');
 });
 
+it('includes guides cancelled by the selected user across branches and payment methods but excludes their own uncollected guides', function () {
+    $creator = User::factory()->create();
+    $cashier = User::factory()->create();
+    $other = User::factory()->create();
+    [$included] = createCajaTestGuide($creator, 765432120);
+    $included->update(['id_users_update' => $cashier->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => '2026-02-02 10:00:00']);
+    $otherPayment = FormasPago::query()->create(['descripcion' => 'AL COBRO', 'estado' => '1']);
+    $crossBranch = Sucursal::query()->create([
+        'id_empresa' => Empresa::query()->value('id_empresa'), 'id_ciudad' => Ciudad::query()->value('id_ciudad'),
+        'nombre' => 'Otra agencia', 'direccion' => 'Centro', 'telefono' => '022000000',
+        'email' => 'cross@example.test', 'estado' => '1',
+    ]);
+    [$alsoIncluded] = createCajaTestGuide($other, 765432121, $crossBranch);
+    $alsoIncluded->update(['id_forma_pago' => $otherPayment->id_formas_pago, 'id_users_update' => $cashier->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => '2026-02-02 11:00:00']);
+    [$excluded] = createCajaTestGuide($cashier, 765432122);
+    $excluded->update(['id_users_update' => $other->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => '2026-02-02 12:00:00']);
+    [$pending] = createCajaTestGuide($cashier, 765432123);
+    $pending->update(['id_users_update' => $cashier->id, 'estatus_cobro' => 'Pendiente', 'fecha_cancelacion' => '2026-02-02 12:00:00']);
+
+    $report = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, '2026-02-02', '2026-02-02');
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$included->id_cabecera, $alsoIncluded->id_cabecera])
+        ->and((float) $report['total_valor'])->toBe(4.92);
+});
+
 it('prevents non-administrators from selecting another user for a cash report', function () {
     $cashier = User::factory()->create();
     $cashier->givePermissionTo([
@@ -628,7 +672,7 @@ it('denies cash reports to non-administrators without an assigned agency', funct
         ->assertForbidden();
 });
 
-it('generates the gerencial cash close for the logged-in creator using the cancellation date', function () {
+it('generates the gerencial cash close for the logged-in user who cancelled the guide', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $cashier = User::factory()->create();
     $cashier->givePermissionTo(cajaTestPermission('reportes.ver'));
@@ -636,7 +680,7 @@ it('generates the gerencial cash close for the logged-in creator using the cance
     $today = now('America/Guayaquil')->toDateString();
 
     [$paidGuide] = createCajaTestGuide($cashier, 234567890);
-    $paidGuide->id_users_update = $anotherUser->id;
+    $paidGuide->id_users_update = $cashier->id;
     $paidGuide->estatus_cobro = 'Cancelado';
     $paidGuide->fecha_cancelacion = now('America/Guayaquil')->setTime(10, 0);
     $paidGuide->fecha_emision = now('America/Guayaquil')->subDay();
@@ -645,18 +689,18 @@ it('generates the gerencial cash close for the logged-in creator using the cance
 
     [$otherUserGuide] = createCajaTestGuide($anotherUser, 345678901);
     $otherUserGuide->update([
-        'id_users_update' => $anotherUser->id,
+        'id_users_update' => $cashier->id,
         'estatus_cobro' => 'Cancelado',
         'fecha_cancelacion' => now('America/Guayaquil')->setTime(10, 0),
     ]);
 
     $pdf = cajaTestPdfResponse(false);
     Pdf::expects('loadView')
-        ->with('reports.pdf.cierre_usuario', Mockery::on(function (array $data) use ($cashier, $paidGuide, $today): bool {
+        ->with('reports.pdf.cierre_usuario', Mockery::on(function (array $data) use ($cashier, $paidGuide, $otherUserGuide, $today): bool {
             return $data['usuario']->is($cashier)
                 && $data['fecha'] === $today
-                && array_map('intval', $data['guias']->pluck('id_cabecera')->all()) === [(int) $paidGuide->id_cabecera]
-                && (float) $data['total'] === (float) $paidGuide->valor_guia;
+                && array_map('intval', $data['guias']->pluck('id_cabecera')->all()) === [(int) $paidGuide->id_cabecera, (int) $otherUserGuide->id_cabecera]
+                && (float) $data['total'] === (float) $paidGuide->valor_guia + (float) $otherUserGuide->valor_guia;
         }))
         ->andReturn($pdf);
 
@@ -666,18 +710,18 @@ it('generates the gerencial cash close for the logged-in creator using the cance
         ->assertHeader('content-type', 'application/pdf');
 });
 
-it('uses the same cancellation-date and creator based closing in the service, preview and both PDFs', function () {
+it('uses the same cancellation-date and cancelling user in the service, preview and both PDFs', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $today = now('America/Guayaquil')->toDateString();
     $cashier = User::factory()->create();
     $other = User::factory()->create();
     $cashier->givePermissionTo([cajaTestPermission('cajas.ver'), cajaTestPermission('cajas.cerrar'), cajaTestPermission('reportes.ver')]);
-    [$included] = createCajaTestGuide($cashier, 123450001);
+    [$included] = createCajaTestGuide($other, 123450001);
     $cashier->update(['id_sucursal' => $included->id_sucursal]);
-    $included->update(['id_users_update' => $other->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now(), 'fecha_emision' => now()->subDay()]);
+    $included->update(['id_users_update' => $cashier->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now(), 'fecha_emision' => now()->subDay()]);
 
     foreach ([
-        ['num_guia' => 123450002, 'id_users' => $other->id, 'id_users_update' => $cashier->id],
+        ['num_guia' => 123450002, 'id_users' => $cashier->id, 'id_users_update' => $other->id],
         ['num_guia' => 123450003, 'estado' => '0'],
         ['num_guia' => 123450004, 'fecha_cancelacion' => now()->subDay()],
     ] as $values) {
@@ -686,7 +730,7 @@ it('uses the same cancellation-date and creator based closing in the service, pr
     }
     $otherPayment = FormasPago::query()->create(['descripcion' => 'AL COBRO', 'estado' => '1']);
     $excludedPayment = $included->replicate();
-    $excludedPayment->fill(['num_guia' => 123450005, 'id_forma_pago' => $otherPayment->id_formas_pago])->save();
+    $excludedPayment->fill(['num_guia' => 123450005, 'id_forma_pago' => $otherPayment->id_formas_pago, 'id_users_update' => $other->id])->save();
     $pending = $included->replicate();
     $pending->fill(['num_guia' => 123450006, 'estatus_cobro' => 'Pendiente'])->save();
     $withoutCancellation = $included->replicate();

@@ -167,7 +167,7 @@ class ReportesController extends Controller
             }
         }
         $actor = Auth::user();
-        if ($tipo === 'cierres_diarios' && $actor instanceof User && $actor->isBranchRestricted()) {
+        if ($tipo === 'cierres_diarios' && $actor instanceof User && $actor->isBranchRestricted() && ! $actor->canManageGuidesAcrossBranches()) {
             $validated['id_sucursal'] = $actor->id_sucursal;
         }
 

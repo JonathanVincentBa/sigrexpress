@@ -351,7 +351,9 @@ class CajaManager extends Component
                     'fecha_cancelacion' => $formaPagoId === 1
                         ? ($cabecera->fecha_cancelacion ?? now('America/Guayaquil'))
                         : null,
-                    'id_users_update' => $user?->id ?? $cabecera->id_users_update,
+                    'id_users_update' => $cabecera->estatus_cobro === 'Cancelado' && $formaPagoId === 1
+                        ? $cabecera->id_users_update
+                        : ($user?->id ?? $cabecera->id_users_update),
                 ]);
 
                 foreach ($this->editDetalles as $det) {
@@ -425,7 +427,7 @@ class CajaManager extends Component
             $targetUserId,
             $fechaActiva,
             $fechaActiva,
-            $isPrivileged ? null : $user?->id_sucursal,
+            $isPrivileged || $user?->canManageGuidesAcrossBranches() ? null : $user?->id_sucursal,
         );
 
         $userQuery = mb_strtolower(trim($this->usuarioAdminSearch));

@@ -275,8 +275,12 @@ class GuideReportService
 
             case 'cierres_diarios':
                 $applySucursalFilter($query);
-                $query->where('c.id_users', $usuarioId)
-                    ->where('c.id_forma_pago', 1)
+                $query->where(function ($query) use ($usuarioId): void {
+                    $query->where('c.id_users_update', $usuarioId)
+                        ->orWhere(function ($query) use ($usuarioId): void {
+                            $query->whereNull('c.id_users_update')->where('c.id_users', $usuarioId);
+                        });
+                })
                     ->where('c.estatus_cobro', 'Cancelado');
                 break;
 

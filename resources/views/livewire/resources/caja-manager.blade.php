@@ -397,7 +397,7 @@
                                             <td colspan="6">
                                                 <div class="empty-state">
                                                     <strong>Sin guías canceladas en la fecha</strong>
-                                                    <span>Las guías en efectivo canceladas en la fecha seleccionada aparecerán aquí.</span>
+                                                    <span>Las guías canceladas por el usuario seleccionado en esta fecha aparecerán aquí.</span>
                                                 </div>
                                             </td>
                                         </tr>

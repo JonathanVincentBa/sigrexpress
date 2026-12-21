@@ -39,7 +39,7 @@ class CajaReportController extends Controller
             (int) $targetUser->id,
             $validated['fecha'],
             $validated['fecha'],
-            $actor->isBranchRestricted() ? $actor->id_sucursal : null,
+            $actor->isBranchRestricted() && ! $actor->canManageGuidesAcrossBranches() ? $actor->id_sucursal : null,
         );
 
         return Pdf::loadView('caja.reportes.usuario', [
@@ -73,11 +73,16 @@ class CajaReportController extends Controller
                 'formaPago',
             ])
             ->where('estado', '1')
-            ->where('id_users_update', $targetUser->id)
+            ->where(function ($query) use ($targetUser): void {
+                $query->where('id_users_update', $targetUser->id)
+                    ->orWhere(function ($query) use ($targetUser): void {
+                        $query->whereNull('id_users_update')->where('id_users', $targetUser->id);
+                    });
+            })
             ->where('estatus_cobro', 'Cancelado')
             ->whereDate('fecha_cancelacion', $validated['fecha']);
 
-        if ($actor->isBranchRestricted() && ! empty($actor->id_sucursal)) {
+        if ($actor->isBranchRestricted() && ! $actor->canManageGuidesAcrossBranches() && ! empty($actor->id_sucursal)) {
             $query->where('id_sucursal', $actor->id_sucursal);
         }
 

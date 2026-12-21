@@ -386,7 +386,11 @@ class CabeceraManager extends Component
             if (! $this->isEditing) {
                 $guideData['id_users'] = $currentUserId;
             }
-            $guideData['id_users_update'] = $this->isEditing ? $currentUserId : null;
+            $guideData['id_users_update'] = $this->isEditing
+                ? ($guide?->estatus_cobro === 'Cancelado' && $guideData['estatus_cobro'] === 'Cancelado'
+                    ? $guide->id_users_update
+                    : $currentUserId)
+                : null;
 
             if ($this->isEditing) {
                 $guide = $guide ?? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId);
