@@ -26,7 +26,7 @@
                     <th>Origen</th>
                     <th>Destino</th>
                     <th style="width: 15%;">Nombre de Remitente</th>
-                    <th style="width: 15%;">Fecha de Creacion</th>
+                    <th style="width: 15%;">Fecha de Cancelación</th>
                     <th>Valor de la Guia</th>
                 </tr>
             </thead>
@@ -37,7 +37,7 @@
                         <td>{{ $guia->origen_completo }}</td>
                         <td>{{ $guia->destino_formateado }}</td>
                         <td style="width: 15%;">{{ $guia->nom_remitente }}</td>
-                        <td style="width: 15%;">{{ $guia->created_at }}</td>
+                        <td style="width: 15%;">{{ $guia->fecha_cancelacion?->format('Y-m-d H:i:s') }}</td>
                         <td class="text-right">{{ number_format((float) $guia->valor_guia, 2) }}</td>
                     </tr>
                 @endforeach

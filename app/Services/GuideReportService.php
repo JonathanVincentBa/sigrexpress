@@ -126,8 +126,13 @@ class GuideReportService
                 $join->on('c.id_cabecera', '=', 'd.id_cabecera')
                     ->whereNull('d.deleted_at');
             })
-            ->leftJoin('users as u', 'c.id_users', '=', 'u.id')
-            ->whereBetween(DB::raw('DATE(c.fecha_emision)'), [$desde, $hasta]);
+            ->leftJoin('users as u', 'c.id_users', '=', 'u.id');
+
+        if ($tipo === 'cierres_diarios') {
+            $query->whereBetween(DB::raw('DATE(c.fecha_cancelacion)'), [$desde, $hasta]);
+        } else {
+            $query->whereBetween(DB::raw('DATE(c.fecha_emision)'), [$desde, $hasta]);
+        }
 
         // Filtra por la sucursal indicada o por una o varias ciudades/agencias de origen
         $applySucursalFilter = function ($q) use ($sucursalId, $origenes) {
@@ -271,7 +276,8 @@ class GuideReportService
             case 'cierres_diarios':
                 $applySucursalFilter($query);
                 $query->where('c.id_users', $usuarioId)
-                    ->where('c.id_forma_pago', 1);
+                    ->where('c.id_forma_pago', 1)
+                    ->where('c.estatus_cobro', 'Cancelado');
                 break;
 
             case 'sucursal_xfacturar_canceladas':
@@ -300,6 +306,7 @@ class GuideReportService
             'c.id_cabecera',
             'c.num_guia',
             'c.fecha_emision',
+            'c.fecha_cancelacion',
             'c.ciudad_origen',
             's.nombre as agencia_origen',
             'cs.descripcion as ciudad_agencia',
@@ -321,6 +328,7 @@ class GuideReportService
                 'c.id_cabecera',
                 'c.num_guia',
                 'c.fecha_emision',
+                'c.fecha_cancelacion',
                 'c.ciudad_origen',
                 's.nombre',
                 'cs.descripcion',
@@ -336,7 +344,7 @@ class GuideReportService
                 'f.descripcion',
                 'u.name',
             ])
-            ->orderBy('c.fecha_emision', 'asc')
+            ->orderBy($tipo === 'cierres_diarios' ? 'c.fecha_cancelacion' : 'c.fecha_emision', 'asc')
             ->orderBy('c.id_cabecera', 'asc')
             ->get()
             ->each(function (object $guia) use ($tipo, $usaUbicaciones): void {

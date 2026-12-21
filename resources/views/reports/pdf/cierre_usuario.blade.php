@@ -43,6 +43,7 @@
         <thead>
             <tr>
                 <th>N.º Guía</th>
+                <th>Fecha de cancelación</th>
                 <th>Origen</th>
                 <th>Destino</th>
                 <th>Remitente</th>
@@ -54,6 +55,7 @@
             @forelse($guias as $guia)
                 <tr>
                     <td>{{ $guia->num_guia }}</td>
+                    <td>{{ $guia->fecha_cancelacion }}</td>
                     <td>{{ $guia->origen_completo }}</td>
                     <td>{{ $guia->destino_completo }}</td>
                     <td>{{ $guia->nom_remitente }}</td>
@@ -62,13 +64,13 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="6">Sin movimientos registrados hoy.</td>
+                    <td colspan="7">Sin guías canceladas en la fecha seleccionada.</td>
                 </tr>
             @endforelse
         </tbody>
         <tfoot>
             <tr>
-                <th colspan="5" class="text-right">TOTAL RECAUDADO:</th>
+                <th colspan="6" class="text-right">TOTAL RECAUDADO:</th>
                 <th class="text-right">${{ number_format($total, 2) }}</th>
             </tr>
         </tfoot>

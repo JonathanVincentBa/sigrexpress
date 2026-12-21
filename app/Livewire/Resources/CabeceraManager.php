@@ -372,6 +372,8 @@ class CabeceraManager extends Component
 
             if ($guideData['estatus_cobro'] === 'Pendiente') {
                 $guideData['fecha_cancelacion'] = null;
+            } elseif (empty($guideData['fecha_cancelacion'])) {
+                $guideData['fecha_cancelacion'] = $guide?->fecha_cancelacion ?? now('America/Guayaquil');
             }
 
             foreach (['fecha_recepcion', 'fecha_cancelacion'] as $dateField) {

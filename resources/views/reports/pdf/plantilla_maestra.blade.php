@@ -37,7 +37,7 @@
             <thead>
                 <tr>
                     <th>N.º Guía</th>
-                    <th>Fecha</th>
+                    <th>{{ $tipo === 'cierres_diarios' ? 'Fecha de Cancelación' : 'Fecha' }}</th>
                     <th>Origen</th>
                     <th>Destino</th>
                     <th>Remitente</th>
@@ -83,7 +83,7 @@
                     @foreach($chunk as $guia)
                         <tr>
                             <td><strong>{{ $guia->num_guia }}</strong></td>
-                            <td>{{ \Carbon\Carbon::parse($guia->fecha_emision)->format('d/m/Y') }}</td>
+                            <td>{{ \Carbon\Carbon::parse($tipo === 'cierres_diarios' ? $guia->fecha_cancelacion : $guia->fecha_emision)->format('d/m/Y') }}</td>
                             <td>{{ $guia->origen_completo }}</td>
                             <td>{{ $guia->destino_completo }}</td>
                             <td>{{ $guia->nom_remitente }}</td>

@@ -348,6 +348,9 @@ class CajaManager extends Component
                     'id_persona' => (int) $this->edit_id_persona,
                     'nota' => $this->edit_nota,
                     'estatus_cobro' => $formaPagoId === 1 ? 'Cancelado' : 'Pendiente',
+                    'fecha_cancelacion' => $formaPagoId === 1
+                        ? ($cabecera->fecha_cancelacion ?? now('America/Guayaquil'))
+                        : null,
                     'id_users_update' => $user?->id ?? $cabecera->id_users_update,
                 ]);
 

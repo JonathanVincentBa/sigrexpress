@@ -74,6 +74,7 @@ class CajaReportController extends Controller
             ])
             ->where('estado', '1')
             ->where('id_users_update', $targetUser->id)
+            ->where('estatus_cobro', 'Cancelado')
             ->whereDate('fecha_cancelacion', $validated['fecha']);
 
         if ($actor->isBranchRestricted() && ! empty($actor->id_sucursal)) {

@@ -1,5 +1,6 @@
 <?php
 
+use App\Exports\ReporteGeneralExport;
 use App\Livewire\Resources\CajaManager;
 use App\Models\Cabecera;
 use App\Models\Cargo;
@@ -387,7 +388,7 @@ it('generates the selected inactive user cash report for administrators', functi
         ->assertHeader('content-type', 'application/pdf');
 });
 
-it('renders a daily cash PDF with the guide emission date', function () {
+it('renders a daily cash PDF with the guide cancellation date', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $administrator = User::factory()->create();
     assignCajaTestRole($administrator, 'Administrador');
@@ -398,7 +399,7 @@ it('renders a daily cash PDF with the guide emission date', function () {
     $cashier = User::factory()->create();
     [$guide] = createCajaTestGuide($cashier, 123456788);
     $emissionDate = now('America/Guayaquil')->setTime(9, 15);
-    $guide->update(['fecha_emision' => $emissionDate]);
+    $guide->update(['fecha_emision' => $emissionDate, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => $emissionDate->copy()->addHour()]);
     $date = $emissionDate->toDateString();
     $report = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, $date, $date);
 
@@ -408,7 +409,7 @@ it('renders a daily cash PDF with the guide emission date', function () {
         'guias' => $report['guias'],
         'total' => $report['total_valor'],
     ])->assertSee('123456788')
-        ->assertSee($emissionDate->format('Y-m-d H:i:s'));
+        ->assertSee($emissionDate->copy()->addHour()->format('Y-m-d H:i:s'));
 
     $response = $this->actingAs($administrator)
         ->get(route('caja.reportes.usuario', ['fecha' => $date, 'usuario' => $cashier->id]));
@@ -423,7 +424,8 @@ it('generates the managerial daily cash report', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $user = User::factory()->create();
     $user->givePermissionTo(cajaTestPermission('reportes.ver'));
-    createCajaTestGuide($user, 123456787);
+    [$guide] = createCajaTestGuide($user, 123456787);
+    $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now()]);
     $date = now('America/Guayaquil')->toDateString();
 
     $response = $this->actingAs($user)->post(route('reports.generar'), [
@@ -436,6 +438,40 @@ it('generates the managerial daily cash report', function () {
 
     $response->assertOk()->assertHeader('content-type', 'application/pdf');
     expect($response->getContent())->toStartWith('%PDF-');
+});
+
+it('filters managerial cash reports by cancellation dates across a range', function () {
+    $user = User::factory()->create();
+    [$included] = createCajaTestGuide($user, 765432101);
+    $included->update(['fecha_emision' => '2026-01-01 09:00:00', 'fecha_cancelacion' => '2026-02-02 00:00:00', 'estatus_cobro' => 'Cancelado']);
+    $end = $included->replicate()->fill(['num_guia' => 765432102, 'fecha_cancelacion' => '2026-02-03 23:59:59']);
+    $end->save();
+    $before = $included->replicate()->fill(['num_guia' => 765432103, 'fecha_cancelacion' => '2026-02-01 23:59:59']);
+    $before->save();
+    $after = $included->replicate()->fill(['num_guia' => 765432104, 'fecha_cancelacion' => '2026-02-04 00:00:00']);
+    $after->save();
+    $pending = $included->replicate()->fill(['num_guia' => 765432105, 'estatus_cobro' => 'Pendiente']);
+    $pending->save();
+
+    $report = app(GuideReportService::class)->obtenerDatos('cierres_diarios', [
+        'id_users' => $user->id, 'fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-03',
+    ]);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())
+        ->toBe([$included->id_cabecera, $end->id_cabecera])
+        ->and($report['guias']->first()->fecha_cancelacion)->toBe('2026-02-02 00:00:00')
+        ->and((float) $report['total_valor'])->toBe(4.92);
+});
+
+it('uses the cancellation date in the managerial cash export', function () {
+    $user = User::factory()->create();
+    [$guide] = createCajaTestGuide($user, 765432110);
+    $guide->update(['fecha_emision' => '2026-01-01 09:00:00', 'fecha_cancelacion' => '2026-02-02 10:00:00', 'estatus_cobro' => 'Cancelado']);
+    $report = app(GuideReportService::class)->obtenerCierreDiarioUsuario($user->id, '2026-02-02', '2026-02-02');
+    $export = new ReporteGeneralExport($report['guias'], 'Cierre', ['tipo_reporte' => 'cierres_diarios']);
+
+    expect($export->headings()[1])->toBe('Fecha Cancelación')
+        ->and($export->map($report['guias']->first())[1])->toBe('02/02/2026');
 });
 
 it('prevents non-administrators from selecting another user for a cash report', function () {
@@ -592,7 +628,7 @@ it('denies cash reports to non-administrators without an assigned agency', funct
         ->assertForbidden();
 });
 
-it('generates the gerencial cash close for the logged-in user using the emission date and creator', function () {
+it('generates the gerencial cash close for the logged-in creator using the cancellation date', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $cashier = User::factory()->create();
     $cashier->givePermissionTo(cajaTestPermission('reportes.ver'));
@@ -602,7 +638,8 @@ it('generates the gerencial cash close for the logged-in user using the emission
     [$paidGuide] = createCajaTestGuide($cashier, 234567890);
     $paidGuide->id_users_update = $anotherUser->id;
     $paidGuide->estatus_cobro = 'Cancelado';
-    $paidGuide->fecha_cancelacion = now('America/Guayaquil')->subDay();
+    $paidGuide->fecha_cancelacion = now('America/Guayaquil')->setTime(10, 0);
+    $paidGuide->fecha_emision = now('America/Guayaquil')->subDay();
     $paidGuide->updated_at = now('America/Guayaquil')->subDay();
     $paidGuide->save();
 
@@ -629,7 +666,7 @@ it('generates the gerencial cash close for the logged-in user using the emission
         ->assertHeader('content-type', 'application/pdf');
 });
 
-it('uses the same emission-date and creator based closing in the service, preview and both PDFs', function () {
+it('uses the same cancellation-date and creator based closing in the service, preview and both PDFs', function () {
     $this->travelTo(now('America/Guayaquil')->setTime(12, 0));
     $today = now('America/Guayaquil')->toDateString();
     $cashier = User::factory()->create();
@@ -637,12 +674,12 @@ it('uses the same emission-date and creator based closing in the service, previe
     $cashier->givePermissionTo([cajaTestPermission('cajas.ver'), cajaTestPermission('cajas.cerrar'), cajaTestPermission('reportes.ver')]);
     [$included] = createCajaTestGuide($cashier, 123450001);
     $cashier->update(['id_sucursal' => $included->id_sucursal]);
-    $included->update(['id_users_update' => $other->id, 'fecha_cancelacion' => now()->subDay()]);
+    $included->update(['id_users_update' => $other->id, 'estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now(), 'fecha_emision' => now()->subDay()]);
 
     foreach ([
         ['num_guia' => 123450002, 'id_users' => $other->id, 'id_users_update' => $cashier->id],
         ['num_guia' => 123450003, 'estado' => '0'],
-        ['num_guia' => 123450004, 'fecha_emision' => now()->subDay()],
+        ['num_guia' => 123450004, 'fecha_cancelacion' => now()->subDay()],
     ] as $values) {
         $excluded = $included->replicate();
         $excluded->fill($values)->save();
@@ -650,6 +687,10 @@ it('uses the same emission-date and creator based closing in the service, previe
     $otherPayment = FormasPago::query()->create(['descripcion' => 'AL COBRO', 'estado' => '1']);
     $excludedPayment = $included->replicate();
     $excludedPayment->fill(['num_guia' => 123450005, 'id_forma_pago' => $otherPayment->id_formas_pago])->save();
+    $pending = $included->replicate();
+    $pending->fill(['num_guia' => 123450006, 'estatus_cobro' => 'Pendiente'])->save();
+    $withoutCancellation = $included->replicate();
+    $withoutCancellation->fill(['num_guia' => 123450007, 'fecha_cancelacion' => null])->save();
 
     $matches = fn ($guides) => $guides->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera];
     $service = app(GuideReportService::class);
@@ -684,6 +725,9 @@ it('limits daily cash closures to the cashier branch', function () {
 
     [$included] = createCajaTestGuide($cashier, 123450011);
     [$excluded] = createCajaTestGuide($cashier, 123450012);
+    foreach ([$included, $excluded] as $guide) {
+        $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now()]);
+    }
 
     $service = app(GuideReportService::class);
     $closing = $service->obtenerCierreDiarioUsuario(
@@ -705,6 +749,7 @@ it('shows the issuing agency in reports and a combined origin in grids, falling 
     $today = now('America/Guayaquil')->toDateString();
     $cashier = User::factory()->create();
     [$guide] = createCajaTestGuide($cashier, 123450021);
+    $guide->update(['estatus_cobro' => 'Cancelado', 'fecha_cancelacion' => now()]);
     $guide->load('sucursal.ciudad');
 
     expect($guide->agencia_origen)->toBe('Agencia de caja')

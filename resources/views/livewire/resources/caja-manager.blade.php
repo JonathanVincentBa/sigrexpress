@@ -378,7 +378,7 @@
                                         <th>Origen</th>
                                         <th>Ciudad Destino</th>
                                         <th>Remitente</th>
-                                        <th>Fecha de Emisión</th>
+                                        <th>Fecha de Cancelación</th>
                                         <th class="text-right">Valor de la Guía</th>
                                     </tr>
                                 </thead>
@@ -389,15 +389,15 @@
                                             <td>{{ $guia->origen_completo }}</td>
                                                                                         <td>{{ $guia->destino_completo }}</td>
                                             <td>{{ $guia->nom_remitente }}</td>
-                                            <td class="tabular-nums">{{ $guia->fecha_emision }}</td>
+                                            <td class="tabular-nums">{{ $guia->fecha_cancelacion }}</td>
                                             <td class="text-right font-semibold tabular-nums">${{ number_format((float) $guia->valor_guia, 2) }}</td>
                                         </tr>
                                     @empty
                                         <tr>
                                             <td colspan="6">
                                                 <div class="empty-state">
-                                                    <strong>Sin guías emitidas en la fecha</strong>
-                                                    <span>Las guías en efectivo emitidas por el usuario aparecerán aquí.</span>
+                                                    <strong>Sin guías canceladas en la fecha</strong>
+                                                    <span>Las guías en efectivo canceladas en la fecha seleccionada aparecerán aquí.</span>
                                                 </div>
                                             </td>
                                         </tr>
