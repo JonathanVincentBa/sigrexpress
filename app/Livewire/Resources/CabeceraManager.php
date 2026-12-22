@@ -152,7 +152,6 @@ class CabeceraManager extends Component
 
     public function view(int $id): void
     {
-        abort_if($this->currentUser()?->isDigitador(), 403);
         $this->loadGuide($id);
         $this->isEditing = true;
         $this->isViewing = true;
@@ -507,7 +506,6 @@ class CabeceraManager extends Component
             'clientResults' => $clientResults,
             'showNoClientResults' => $shouldSearchClients && $clientResults->isEmpty(),
             'guides' => Cabecera::query()
-                ->when($this->currentUser()?->isDigitador(), fn ($query) => $query->whereRaw('1 = 0'))
                 ->forGuideManagement($this->currentUser())
                 ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'), 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
                 ->when($search !== '', function ($query) use ($search): void {

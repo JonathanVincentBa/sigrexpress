@@ -65,7 +65,7 @@ function createCabeceraManagerPaymentReferences(string $paymentDescription, ?int
     return [$branch, $reason, $payment, $person, $city];
 }
 
-it('allows digitadores to choose any agency and create guides and remitentes without editing or viewing guides', function () {
+it('allows digitadores to choose any agency, see guides and create guides and remitentes without editing', function () {
     [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
     $other = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
     $other->save();
@@ -78,7 +78,7 @@ it('allows digitadores to choose any agency and create guides and remitentes wit
         ->and($user->isDigitador())->toBeTrue();
 
     $component = Livewire::test(CabeceraManager::class)
-        ->assertDontSee('Buscar por número, cliente o remitente...')
+        ->assertSee('Buscar por número, cliente o remitente...')
         ->call('create')
         ->assertSet('formData.id_sucursal', '')
         ->assertViewHas('sucursales', fn ($branches) => $branches->contains('id_sucursal', $branch->id_sucursal) && $branches->contains('id_sucursal', $other->id_sucursal))
@@ -106,8 +106,26 @@ it('allows digitadores to choose any agency and create guides and remitentes wit
         ->and($guide->id_users)->toBe($user->id)
         ->and($guide->persona->nombre)->toBe('CLIENTE NUEVO');
 
+    $anotherCreator = User::factory()->create();
+    $anotherGuide = $guide->replicate()->fill(['num_guia' => 1234567891, 'id_users' => $anotherCreator->id, 'id_sucursal' => $branch->id_sucursal]);
+    $anotherGuide->save();
+    Livewire::test(CabeceraManager::class)
+        ->assertSee('1234567890')
+        ->assertSee('1234567891')
+        ->set('search', '1234567891')
+        ->assertSee('1234567891')
+        ->assertDontSee('1234567890');
+
     Livewire::test(CabeceraManager::class)->call('edit', $guide->id_cabecera)->assertForbidden();
-    Livewire::test(CabeceraManager::class)->call('view', $guide->id_cabecera)->assertForbidden();
+    Livewire::test(CabeceraManager::class)
+        ->assertSee('1234567890')
+        ->assertSee('wire:click="view('.$guide->id_cabecera.')"', false)
+        ->assertDontSee('wire:click="edit('.$guide->id_cabecera.')"', false)
+        ->assertDontSee('wire:click="prepareDelete('.$guide->id_cabecera.')"', false)
+        ->call('view', $guide->id_cabecera)
+        ->assertSet('isViewing', true)
+        ->assertSet('selectedId', $guide->id_cabecera)
+        ->assertSee('Cerrar');
     Livewire::test(CabeceraManager::class)->call('prepareDelete', $guide->id_cabecera)->assertForbidden();
 
     $this->get(route('resources.detalle.index'))->assertForbidden();

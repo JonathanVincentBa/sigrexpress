@@ -8,7 +8,6 @@
         <button wire:click="create" class="button primary" type="button">+ Nueva guía</button>
     </div>
 
-    @unless (auth()->user()?->isDigitador())
     <div class="panel">
         <div class="panel-toolbar">
             <div class="search-box">
@@ -43,8 +42,10 @@
                             <td>
                                 <div class="row-actions">
                                     <button wire:click="view({{ $guide->id_cabecera }})" class="text-button" type="button">Ver</button>
+                                    @unless (auth()->user()?->isDigitador())
                                     <button wire:click="edit({{ $guide->id_cabecera }})" class="text-button" type="button">Editar</button>
                                     <button wire:click="prepareDelete({{ $guide->id_cabecera }})" class="text-button danger" type="button">Eliminar</button>
+                                    @endunless
                                 </div>
                             </td>
                         </tr>
@@ -62,7 +63,6 @@
             <div class="pagination-container">{{ $guides->links() }}</div>
         @endif
     </div>
-    @endunless
 
     @if ($showModal)
         @php
