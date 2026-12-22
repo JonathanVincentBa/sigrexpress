@@ -31,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $this->configureAuthSession();
         Gate::define('audit.view', fn (User $user): bool => $user->hasRole('Super Admin'));
+        Gate::define('guias.acceso', fn (User $user): bool => $user->isDigitador() || $user->can('guias.ver'));
+        Gate::define('clientes.acceso', fn (User $user): bool => $user->isDigitador() || $user->can('clientes.ver'));
         Gate::define('guias.modulos_operativos', fn (User $user): bool => ! $user->isDigitador());
     }
 

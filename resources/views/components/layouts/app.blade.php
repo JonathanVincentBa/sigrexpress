@@ -862,7 +862,7 @@
 
                 <!-- 1. OPERACIÓN -->
                 <p class="nav-title">Operación</p>
-                @can('guias.ver')
+                @can('guias.acceso')
                     <a class="nav-item {{ request()->routeIs('resources.cabecera.*') ? 'active' : '' }}"
                         href="{{ $routeHref('resources.cabecera.index') }}" wire:navigate>
                         <span class="nav-bullet"></span>
@@ -878,7 +878,7 @@
                     </a>
                 @endcan
 
-                @can('clientes.ver')
+                @can('clientes.acceso')
                     @can('reportes.ver')
                     <a class="nav-item {{ request()->routeIs('reports.*', 'reportes.*') ? 'active' : '' }}"
                         href="{{ $reportesUrl }}" wire:navigate>

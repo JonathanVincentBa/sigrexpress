@@ -59,7 +59,7 @@ Route::middleware('auth')->group(function () {
     })->name('manual.download');
 
     // Módulos Operativos (Protegidos por permisos)
-    Route::middleware('can:guias.ver')->group(function () {
+    Route::middleware('can:guias.acceso')->group(function () {
         Route::livewire('resources/guias', CabeceraManager::class)->name('resources.cabecera.index');
         Route::get('resources/guias/clientes/buscar', GuideCustomerSearchController::class)->name('resources.guias.clientes.buscar');
         Route::livewire('resources/detalles', DetalleManager::class)->middleware('can:guias.modulos_operativos')->name('resources.detalle.index');
@@ -78,7 +78,7 @@ Route::middleware('auth')->group(function () {
             ->name('caja.reportes.admin');
     });
 
-    Route::middleware('can:clientes.ver')->group(function () {
+    Route::middleware('can:clientes.acceso')->group(function () {
         Route::livewire('resources/personas', PersonaManager::class)->name('resources.persona.index');
     });
 

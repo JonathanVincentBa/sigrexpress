@@ -21,6 +21,10 @@ class LegacyAccessControlSeeder extends Seeder
         '4' => 'CLIENTE',
     ];
 
+    private const ROLE_ALIASES = [
+        'Digitador' => ['Diguitador'],
+    ];
+
     /**
      * @var list<string>
      */
@@ -151,11 +155,12 @@ class LegacyAccessControlSeeder extends Seeder
                 throw new RuntimeException("Falta el rol Spatie mapeado para rol:{$legacySourceId}.");
             }
 
+            $roleNames = array_map('mb_strtolower', [$name, ...(self::ROLE_ALIASES[$name] ?? [])]);
             $matchingRoles = Role::query()
                 ->where('guard_name', 'web')
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->whereIn(DB::raw('LOWER(name)'), $roleNames)
                 ->get();
-            $role = $mappedRole ?? $matchingRoles->first();
+            $role = $mappedRole ?? $matchingRoles->firstWhere('name', $name) ?? $matchingRoles->first();
             $role ??= Role::query()->create([
                 'name' => $name,
                 'guard_name' => 'web',

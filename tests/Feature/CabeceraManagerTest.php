@@ -143,6 +143,18 @@ it('restricts digitadores to creating clients in the persona directory', functio
     Livewire::test(PersonaManager::class)->call('prepareDelete', $person->id_persona)->assertForbidden();
 });
 
+it('opens the guide and client routes for digitador role aliases without direct permissions', function (string $roleName) {
+    $user = User::factory()->create();
+    $user->assignRole(Role::findOrCreate($roleName, 'web'));
+    $this->actingAs($user);
+
+    $this->get(route('resources.cabecera.index'))->assertOk()->assertSee('+ Nueva guía');
+    $this->get(route('resources.persona.index'))->assertOk();
+    $this->get(route('resources.guias.clientes.buscar', ['term' => 'ab']))->assertOk();
+    $this->get(route('reports.index'))->assertForbidden();
+    Livewire::test(CabeceraManager::class)->call('create')->assertSet('showModal', true);
+})->with(['Digitador', 'Diguitador']);
+
 it('sets the guide payment status from the selected payment method', function (string $paymentDescription, string $expectedStatus) {
     $user = User::factory()->create();
     [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences($paymentDescription);

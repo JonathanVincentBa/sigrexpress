@@ -84,3 +84,17 @@ it('creates official roles and permissions and migrates mapped legacy assignment
         'target_id' => $administratorRole->id,
     ]);
 });
+
+it('normalizes the digitador spelling alias without losing its users', function () {
+    $alias = Role::findOrCreate('Diguitador', 'web');
+    $user = User::factory()->create();
+    $user->assignRole($alias);
+
+    app(LegacyAccessControlSeeder::class)->run();
+
+    $canonical = Role::findByName('Digitador', 'web');
+    expect($user->fresh()->hasRole('Digitador'))->toBeTrue()
+        ->and($user->fresh()->hasRole('Diguitador'))->toBeFalse()
+        ->and($canonical->hasPermissionTo('guias.ver'))->toBeTrue()
+        ->and($canonical->hasPermissionTo('guias.crear'))->toBeTrue();
+});

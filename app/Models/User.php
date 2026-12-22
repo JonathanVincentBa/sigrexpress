@@ -89,7 +89,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function isDigitador(): bool
     {
-        return $this->hasAnyRole(['Digitador', 'digitador', 'DIGITADOR']) && ! $this->isAdministrator();
+        return $this->hasAnyRole(['Digitador', 'digitador', 'DIGITADOR', 'Diguitador', 'diguitador', 'DIGUITADOR']) && ! $this->isAdministrator();
     }
 
     public function isAdministrator(): bool
