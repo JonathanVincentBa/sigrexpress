@@ -9,6 +9,7 @@ use App\Livewire\Resources\EmpresaManager;
 use App\Livewire\Resources\GuiaEstadoManager;
 use App\Livewire\Resources\ManifiestoManager;
 use App\Livewire\Resources\ReportesManager;
+use App\Livewire\Resources\RoleManager;
 use App\Livewire\Resources\SucursalManager;
 use App\Livewire\Resources\UserManager;
 use App\Models\Cabecera;
@@ -365,6 +366,33 @@ it('creates a user and assigns its selected role', function () {
     expect($user->hasRole($role))->toBeTrue()
         ->and($user->name)->toBe('USUARIO OPERADOR')
         ->and($user->email)->toBe('operador@example.test');
+});
+
+it('syncs role permissions when Livewire sends numeric IDs as strings', function () {
+    $user = User::factory()->create();
+    $role = Role::findOrCreate('Digitador', 'web');
+    $first = Permission::findOrCreate('guias.ver', 'web');
+    $second = Permission::findOrCreate('guias.consultar', 'web');
+    $otherGuard = Permission::findOrCreate('guias.ver', 'api');
+    $this->actingAs($user);
+
+    $component = Livewire::test(RoleManager::class)
+        ->call('edit', $role->id)
+        ->set('permissionIds', [(string) $first->id, (string) $second->id])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($role->fresh()->permissions->pluck('id')->sort()->values()->all())->toBe([$first->id, $second->id]);
+    $component->call('edit', $role->id)
+        ->set('permissionIds', [(string) $second->id, (string) $otherGuard->id])
+        ->call('save')
+        ->assertHasErrors('permissionIds.1');
+    expect($role->fresh()->permissions->pluck('id')->sort()->values()->all())->toBe([$first->id, $second->id]);
+
+    $component->set('permissionIds', [])
+        ->call('save')
+        ->assertHasNoErrors();
+    expect($role->fresh()->permissions)->toHaveCount(0);
 });
 
 it('searches and selects a linked person when creating a user', function () {

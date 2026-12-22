@@ -4,6 +4,7 @@ namespace App\Livewire\Resources;
 
 use App\Concerns\NormalizesTextInput;
 use App\Concerns\WithSweetAlert;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -87,15 +88,22 @@ class RoleManager extends Component
             'permissionIds.*' => ['integer', Rule::exists('permissions', 'id')->where('guard_name', 'web')],
         ]);
 
-        $role = $this->isEditing
-            ? Role::query()->findOrFail($this->selectedId)
-            : Role::query()->create(['name' => $validated['name'], 'guard_name' => $validated['guard_name']]);
+        DB::transaction(function () use ($validated): void {
+            $permissions = Permission::query()
+                ->where('guard_name', $validated['guard_name'])
+                ->whereIn('id', $validated['permissionIds'] ?? [])
+                ->get();
 
-        if ($this->isEditing) {
-            $role->update(['name' => $validated['name'], 'guard_name' => $validated['guard_name']]);
-        }
+            $role = $this->isEditing
+                ? Role::query()->findOrFail($this->selectedId)
+                : Role::query()->create(['name' => $validated['name'], 'guard_name' => $validated['guard_name']]);
 
-        $role->syncPermissions($validated['permissionIds'] ?? []);
+            if ($this->isEditing) {
+                $role->update(['name' => $validated['name'], 'guard_name' => $validated['guard_name']]);
+            }
+
+            $role->syncPermissions($permissions);
+        });
         $this->showModal = false;
         $this->alertSuccess();
     }
