@@ -62,10 +62,10 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:guias.ver')->group(function () {
         Route::livewire('resources/guias', CabeceraManager::class)->name('resources.cabecera.index');
         Route::get('resources/guias/clientes/buscar', GuideCustomerSearchController::class)->name('resources.guias.clientes.buscar');
-        Route::livewire('resources/detalles', DetalleManager::class)->name('resources.detalle.index');
-        Route::livewire('resources/estados-guia', GuiaEstadoManager::class)->name('resources.guia-estado.index');
-        Route::livewire('resources/manifiestos', ManifiestoManager::class)->name('resources.manifiesto.index');
-        Route::get('manifiestos/{manifest}/pdf', ManifestPdfController::class)->name('manifiests.pdf');
+        Route::livewire('resources/detalles', DetalleManager::class)->middleware('can:guias.modulos_operativos')->name('resources.detalle.index');
+        Route::livewire('resources/estados-guia', GuiaEstadoManager::class)->middleware('can:guias.modulos_operativos')->name('resources.guia-estado.index');
+        Route::livewire('resources/manifiestos', ManifiestoManager::class)->middleware('can:guias.modulos_operativos')->name('resources.manifiesto.index');
+        Route::get('manifiestos/{manifest}/pdf', ManifestPdfController::class)->middleware('can:guias.modulos_operativos')->name('manifiests.pdf');
     });
 
     Route::middleware('can:cajas.ver')->group(function () {

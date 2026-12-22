@@ -41,7 +41,7 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents
     {
         return [
             'N.º Guía',
-            ($this->filtros['tipo_reporte'] ?? '') === 'cierres_diarios' ? 'Fecha Cancelación' : 'Fecha Emisión',
+            ($this->filtros['tipo_reporte'] ?? '') === 'cierres_diarios' && ($this->filtros['criterio'] ?? 'canceladas') === 'canceladas' ? 'Fecha Cancelación' : 'Fecha Emisión',
             'Origen (Sucursal - Ciudad)',
             'Destino (Sucursal - Ciudad)',
             'Remitente',
@@ -60,7 +60,7 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents
      */
     public function map(mixed $guia): array
     {
-        $date = ($this->filtros['tipo_reporte'] ?? '') === 'cierres_diarios'
+        $date = ($this->filtros['tipo_reporte'] ?? '') === 'cierres_diarios' && ($this->filtros['criterio'] ?? 'canceladas') === 'canceladas'
             ? ($guia->fecha_cancelacion ?? null)
             : ($guia->fecha_emision ?? null);
 

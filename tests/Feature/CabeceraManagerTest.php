@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Resources\CabeceraManager;
+use App\Livewire\Resources\PersonaManager;
 use App\Models\Cabecera;
 use App\Models\Cargo;
 use App\Models\Ciudad;
@@ -63,6 +64,84 @@ function createCabeceraManagerPaymentReferences(string $paymentDescription, ?int
 
     return [$branch, $reason, $payment, $person, $city];
 }
+
+it('allows digitadores to choose any agency and create guides and remitentes without editing or viewing guides', function () {
+    [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $other = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $other->save();
+    $user = User::factory()->create(['id_sucursal' => $branch->id_sucursal]);
+    $user->assignRole(Role::findOrCreate('Digitador', 'web'));
+    $user->givePermissionTo([Permission::findOrCreate('guias.ver', 'web'), Permission::findOrCreate('guias.crear', 'web'), Permission::findOrCreate('clientes.ver', 'web'), Permission::findOrCreate('clientes.gestionar', 'web')]);
+    $this->actingAs($user);
+
+    expect($user->isBranchRestricted())->toBeFalse()
+        ->and($user->isDigitador())->toBeTrue();
+
+    $component = Livewire::test(CabeceraManager::class)
+        ->assertDontSee('Buscar por número, cliente o remitente...')
+        ->call('create')
+        ->assertSet('formData.id_sucursal', '')
+        ->assertViewHas('sucursales', fn ($branches) => $branches->contains('id_sucursal', $branch->id_sucursal) && $branches->contains('id_sucursal', $other->id_sucursal))
+        ->set('formData.id_sucursal', $other->id_sucursal)
+        ->assertSet('formData.ciudad_origen', $city->descripcion)
+        ->set('formData.num_guia', '1234567890')
+        ->set('formData.id_motivo_traslado', $reason->id_motivo_traslado)
+        ->set('formData.id_forma_pago', $payment->id_formas_pago)
+        ->set('formData.ciudad_destino', $city->descripcion)
+        ->set('formData.nom_destinatario', 'Destinatario')
+        ->set('detalles.0.cantidad', 1)
+        ->set('detalles.0.descripcion', 'Paquete')
+        ->set('detalles.0.v_unitario', 10)
+        ->call('openQuickCustomerModal', 'Cliente nuevo')
+        ->set('quickCustomer.num_dni', '1711111111')
+        ->set('quickCustomer.direccion', 'Centro')
+        ->set('quickCustomer.telefono', '0991111111')
+        ->call('saveQuickCustomer')
+        ->assertHasNoErrors()
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $guide = Cabecera::query()->sole();
+    expect($guide->id_sucursal)->toBe($other->id_sucursal)
+        ->and($guide->id_users)->toBe($user->id)
+        ->and($guide->persona->nombre)->toBe('CLIENTE NUEVO');
+
+    Livewire::test(CabeceraManager::class)->call('edit', $guide->id_cabecera)->assertForbidden();
+    Livewire::test(CabeceraManager::class)->call('view', $guide->id_cabecera)->assertForbidden();
+    Livewire::test(CabeceraManager::class)->call('prepareDelete', $guide->id_cabecera)->assertForbidden();
+
+    $this->get(route('resources.detalle.index'))->assertForbidden();
+    $this->get(route('resources.guia-estado.index'))->assertForbidden();
+    $this->get(route('reports.index'))->assertForbidden();
+});
+
+it('restricts digitadores to creating clients in the persona directory', function () {
+    [$branch, , , $person] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $user = User::factory()->create();
+    $user->assignRole(Role::findOrCreate('Digitador', 'web'));
+    $employee = $person->replicate()->fill(['nombre' => 'Empleado privado', 'num_dni' => '1711111111', 'tipo_persona' => 'E']);
+    $employee->save();
+    $this->actingAs($user);
+
+    $component = Livewire::test(PersonaManager::class)
+        ->assertSee($person->nombre)
+        ->assertDontSee($employee->nombre)
+        ->assertDontSee('wire:click="edit(', false)
+        ->call('create')
+        ->set('formData.id_empresa', $branch->id_empresa)
+        ->set('formData.id_cargo', $person->id_cargo)
+        ->set('formData.nombre', 'Nuevo cliente')
+        ->set('formData.tipo_persona', 'C')
+        ->set('formData.num_dni', '1722222222')
+        ->set('formData.direccion', 'Centro')
+        ->set('formData.telefono', '0992222222')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $this->assertDatabaseHas('persona', ['num_dni' => '1722222222', 'tipo_persona' => 'C']);
+    Livewire::test(PersonaManager::class)->call('edit', $person->id_persona)->assertForbidden();
+    Livewire::test(PersonaManager::class)->call('prepareDelete', $person->id_persona)->assertForbidden();
+});
 
 it('sets the guide payment status from the selected payment method', function (string $paymentDescription, string $expectedStatus) {
     $user = User::factory()->create();

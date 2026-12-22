@@ -82,6 +82,8 @@ class GuideReportService
                 $filtros['fecha_inicio'],
                 $filtros['fecha_final'],
                 isset($filtros['id_sucursal']) ? (int) $filtros['id_sucursal'] : null,
+                $filtros['criterio'] ?? 'canceladas',
+                $filtros['ciudad_origen'] ?? null,
             );
         }
 
@@ -93,12 +95,20 @@ class GuideReportService
         string $fechaInicio,
         string $fechaFinal,
         ?int $sucursalId = null,
+        string $criterio = 'canceladas',
+        string|array|null $ciudadOrigen = null,
     ): array {
+        if (! in_array($criterio, ['canceladas', 'emitidas'], true)) {
+            throw ValidationException::withMessages(['criterio' => 'Selecciona un criterio de cierre válido.']);
+        }
+
         return $this->consultarDatos('cierres_diarios', [
             'id_users' => $usuarioId,
             'fecha_inicio' => $fechaInicio,
             'fecha_final' => $fechaFinal,
             'id_sucursal' => $sucursalId,
+            'criterio' => $criterio,
+            'ciudad_origen' => $ciudadOrigen,
         ]);
     }
 
@@ -115,6 +125,7 @@ class GuideReportService
         $ciudadesDestino = $filtros['ciudad_destino'] ?? [];
         $usuarioId = $filtros['id_users'] ?? null;
         $usaUbicaciones = $this->direccionCiudad($tipo) !== null && array_key_exists('ubicaciones_resueltas_origen', $filtros);
+        $criterioCierre = $filtros['criterio'] ?? 'canceladas';
 
         // Base Query segura con relación a sucursal y ciudad de origen
         $query = DB::table('cabecera as c')
@@ -130,9 +141,11 @@ class GuideReportService
             ->leftJoin('users as u', 'c.id_users', '=', 'u.id');
 
         if ($tipo === 'cierres_diarios') {
-            $query->whereNotNull('c.fecha_cancelacion')
-                ->where('c.fecha_cancelacion', '>=', $desde.' 00:00:00')
-                ->where('c.fecha_cancelacion', '<', CarbonImmutable::parse($hasta)->addDay()->toDateString().' 00:00:00');
+            $fechaCierre = $criterioCierre === 'emitidas' ? 'c.fecha_emision' : 'c.fecha_cancelacion';
+            $query->whereNull('c.deleted_at')
+                ->whereNotNull($fechaCierre)
+                ->where($fechaCierre, '>=', CarbonImmutable::parse($desde)->toDateString().' 00:00:00')
+                ->where($fechaCierre, '<', CarbonImmutable::parse($hasta)->addDay()->toDateString().' 00:00:00');
         } else {
             $query->whereBetween(DB::raw('DATE(c.fecha_emision)'), [$desde, $hasta]);
         }
@@ -281,8 +294,14 @@ class GuideReportService
 
             case 'cierres_diarios':
                 $applySucursalFilter($query);
-                $query->where('c.id_users_update', $usuarioId)
-                    ->where('c.estatus_cobro', 'Cancelado');
+                if ($sucursalId !== null && $sucursalId !== '' && $origenes !== []) {
+                    $query->whereIn('c.ciudad_origen', $origenes);
+                }
+                if ($criterioCierre === 'emitidas') {
+                    $query->where('c.id_users', $usuarioId)->where('c.id_forma_pago', 1);
+                } else {
+                    $query->where('c.id_users_update', $usuarioId)->where('c.estatus_cobro', 'Cancelado');
+                }
                 break;
 
             case 'sucursal_xfacturar_canceladas':
@@ -349,7 +368,7 @@ class GuideReportService
                 'f.descripcion',
                 'u.name',
             ])
-            ->orderBy($tipo === 'cierres_diarios' ? 'c.fecha_cancelacion' : 'c.fecha_emision', 'asc')
+            ->orderBy($tipo === 'cierres_diarios' && $criterioCierre !== 'emitidas' ? 'c.fecha_cancelacion' : 'c.fecha_emision', 'asc')
             ->orderBy('c.id_cabecera', 'asc')
             ->get()
             ->each(function (object $guia) use ($tipo, $usaUbicaciones): void {
@@ -399,6 +418,8 @@ class GuideReportService
             'total_bultos' => $guias->sum('cantidad'),
             'total_guias' => $guias->count(),
             'resumenRutas' => $resumenRutas,
+            'guiasXciudad' => $guias,
+            'sumaXciudad' => $guias->sum('valor_guia'),
         ];
     }
 

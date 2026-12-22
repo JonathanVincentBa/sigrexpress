@@ -28,6 +28,7 @@
             @if(!empty($filtros['ciudad_destino'])) | <strong>Destinos:</strong> {{ implode(', ', $filtros['ciudad_destino']) }} @endif
             @if(!empty($filtros['agencias_origen_etiquetas'])) | <strong>Agencias de origen:</strong> {{ implode(', ', $filtros['agencias_origen_etiquetas']) }} @endif
             @if(!empty($filtros['agencias_destino_etiquetas'])) | <strong>Agencias de destino:</strong> {{ implode(', ', $filtros['agencias_destino_etiquetas']) }} @endif
+            @if($tipo === 'cierres_diarios') | <strong>Criterio:</strong> {{ ($filtros['criterio'] ?? 'canceladas') === 'emitidas' ? 'Guías emitidas en efectivo (legado)' : 'Guías canceladas por usuario y fecha' }} @endif
             | <strong>Generado:</strong> {{ now()->format('d/m/Y H:i') }}
         </div>
     </div>
@@ -37,7 +38,7 @@
             <thead>
                 <tr>
                     <th>N.º Guía</th>
-                    <th>{{ $tipo === 'cierres_diarios' ? 'Fecha de Cancelación' : 'Fecha' }}</th>
+                    <th>{{ $tipo === 'cierres_diarios' && ($filtros['criterio'] ?? 'canceladas') === 'canceladas' ? 'Fecha de Cancelación' : 'Fecha' }}</th>
                     <th>Origen</th>
                     <th>Destino</th>
                     <th>Remitente</th>
@@ -64,7 +65,7 @@
                 <thead>
                     <tr>
                         <th>N.º Guía</th>
-                        <th>Fecha</th>
+                        <th>{{ $tipo === 'cierres_diarios' && ($filtros['criterio'] ?? 'canceladas') === 'canceladas' ? 'Fecha de Cancelación' : 'Fecha' }}</th>
                         <th>Origen</th>
                         <th>Destino</th>
                         <th>Remitente</th>
@@ -83,7 +84,7 @@
                     @foreach($chunk as $guia)
                         <tr>
                             <td><strong>{{ $guia->num_guia }}</strong></td>
-                            <td>{{ \Carbon\Carbon::parse($tipo === 'cierres_diarios' ? $guia->fecha_cancelacion : $guia->fecha_emision)->format('d/m/Y') }}</td>
+                            <td>{{ \Carbon\Carbon::parse($tipo === 'cierres_diarios' && ($filtros['criterio'] ?? 'canceladas') === 'canceladas' ? $guia->fecha_cancelacion : $guia->fecha_emision)->format('d/m/Y') }}</td>
                             <td>{{ $guia->origen_completo }}</td>
                             <td>{{ $guia->destino_completo }}</td>
                             <td>{{ $guia->nom_remitente }}</td>

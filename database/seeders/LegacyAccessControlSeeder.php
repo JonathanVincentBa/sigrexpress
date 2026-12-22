@@ -54,6 +54,12 @@ class LegacyAccessControlSeeder extends Seeder
     private const ROLE_PERMISSIONS = [
         'Super Admin' => '*',
         'Administrador' => '*',
+        'Digitador' => [
+            'guias.ver',
+            'guias.crear',
+            'clientes.ver',
+            'clientes.gestionar',
+        ],
         'Secretaria' => [
             'guias.ver',
             'guias.crear',

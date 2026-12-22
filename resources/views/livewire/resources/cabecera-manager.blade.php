@@ -8,6 +8,7 @@
         <button wire:click="create" class="button primary" type="button">+ Nueva guía</button>
     </div>
 
+    @unless (auth()->user()?->isDigitador())
     <div class="panel">
         <div class="panel-toolbar">
             <div class="search-box">
@@ -61,6 +62,7 @@
             <div class="pagination-container">{{ $guides->links() }}</div>
         @endif
     </div>
+    @endunless
 
     @if ($showModal)
         @php

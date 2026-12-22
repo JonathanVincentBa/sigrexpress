@@ -485,6 +485,68 @@ it('filters managerial cash reports by cancellation dates across a range', funct
         ->and((float) $report['total_valor'])->toBe(4.92);
 });
 
+it('supports legacy emitted cash reports with the same filtered total and no detail inflation', function () {
+    $user = User::factory()->create();
+    $other = User::factory()->create();
+    [$included, $detail] = createCajaTestGuide($user, 765432200);
+    $included->update(['fecha_emision' => '2026-02-02 00:00:00', 'estatus_cobro' => 'Pendiente', 'fecha_cancelacion' => null, 'id_users_update' => $other->id, 'valor_guia' => 10]);
+    $included->detalles()->create(['cantidad' => 3, 'descripcion' => 'Otra línea', 'v_unitario' => 1, 'v_parcial' => 3]);
+    $end = $included->replicate()->fill(['num_guia' => 765432201, 'fecha_emision' => '2026-02-03 23:59:59', 'valor_guia' => 20]);
+    $end->save();
+    $wrongUser = $included->replicate()->fill(['num_guia' => 765432202, 'id_users' => $other->id, 'id_users_update' => $user->id]);
+    $wrongUser->save();
+    $deleted = $included->replicate()->fill(['num_guia' => 765432203]);
+    $deleted->save();
+    $deleted->delete();
+    $inactive = $included->replicate()->fill(['num_guia' => 765432204, 'estado' => '0']);
+    $inactive->save();
+    $outside = $included->replicate()->fill(['num_guia' => 765432205, 'fecha_emision' => '2026-02-04 00:00:00']);
+    $outside->save();
+    $payment = FormasPago::query()->create(['descripcion' => 'AL COBRO', 'estado' => '1']);
+    $wrongPayment = $included->replicate()->fill(['num_guia' => 765432206, 'id_forma_pago' => $payment->id_formas_pago]);
+    $wrongPayment->save();
+
+    $report = app(GuideReportService::class)->obtenerDatos('cierres_diarios', [
+        'id_users' => $user->id, 'fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-03',
+        'criterio' => 'emitidas', 'ciudad_origen' => 'Quito', 'id_sucursal' => $included->id_sucursal,
+    ]);
+
+    expect($report['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all())->toBe([$included->id_cabecera, $end->id_cabecera])
+        ->and((float) $report['total_valor'])->toBe(30.0)
+        ->and((float) $report['sumaXciudad'])->toBe(30.0)
+        ->and($report['guiasXciudad']->count())->toBe(2)
+        ->and((int) $report['guias']->first()->cantidad)->toBe(5)
+        ->and((int) $detail->cantidad)->toBe(2);
+
+    $current = app(GuideReportService::class)->obtenerCierreDiarioUsuario($user->id, '2026-02-02', '2026-02-03');
+    expect($current['guias'])->toHaveCount(0);
+});
+
+it('uses CierresDiarios.pdf for managerial closure and exposes the legacy criterion', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(cajaTestPermission('reportes.ver'));
+    [$guide] = createCajaTestGuide($user, 765432210);
+    $guide->update(['fecha_emision' => '2026-02-02 12:00:00', 'estatus_cobro' => 'Pendiente', 'fecha_cancelacion' => null]);
+    $this->actingAs($user);
+
+    $component = Livewire::test(ReportesManager::class)
+        ->set('tipo_reporte', 'cierres_diarios')
+        ->assertSee('Guías emitidas en efectivo (criterio legado)')
+        ->set('criterio', 'emitidas')
+        ->set('ciudad_origen', 'Quito')
+        ->set('fecha_inicio', '2026-02-02')
+        ->set('fecha_final', '2026-02-02');
+    $pdf = Mockery::mock(Barryvdh\DomPDF\PDF::class);
+    $pdf->shouldReceive('setPaper')->with('a4', 'landscape')->andReturnSelf();
+    $pdf->shouldReceive('download')->with('CierresDiarios.pdf')->andReturn(response('PDF', 200, ['Content-Type' => 'application/pdf']));
+    Pdf::expects('loadView')
+        ->with('reports.pdf.plantilla_maestra', Mockery::on(fn (array $data): bool => $data['filtros']['criterio'] === 'emitidas'
+            && $data['guiasXciudad']->count() === 1 && (float) $data['sumaXciudad'] === 2.46))
+        ->andReturn($pdf);
+
+    $component->call('generar', 'pdf')->assertHasNoErrors()->assertFileDownloaded();
+});
+
 it('uses the cancellation date in the managerial cash export', function () {
     $user = User::factory()->create();
     [$guide] = createCajaTestGuide($user, 765432110);

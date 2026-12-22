@@ -879,11 +879,13 @@
                 @endcan
 
                 @can('clientes.ver')
+                    @can('reportes.ver')
                     <a class="nav-item {{ request()->routeIs('reports.*', 'reportes.*') ? 'active' : '' }}"
                         href="{{ $reportesUrl }}" wire:navigate>
                         <span class="nav-bullet"></span>
                         <span>Reportes Gerenciales</span>
                     </a>
+                    @endcan
                     <a class="nav-item {{ request()->routeIs('resources.persona.*') ? 'active' : '' }}"
                         href="{{ $routeHref('resources.persona.index') }}" wire:navigate>
                         <span class="nav-bullet"></span>
@@ -892,7 +894,7 @@
                 @endcan
 
                 <!-- 2. RECURSOS HUMANOS (RRHH) -->
-                @can('clientes.ver')
+                @can('nomina.ver')
                     <p class="nav-title">Recursos Humanos (RRHH)</p>
                     <a class="nav-item {{ request()->routeIs('resources.persona.index') ? 'active' : '' }}"
                         href="{{ $routeHref('resources.persona.index') }}" wire:navigate>

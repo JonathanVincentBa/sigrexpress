@@ -3,9 +3,7 @@
 namespace App\Livewire;
 
 use App\Models\Cabecera;
-use App\Models\Empresa;
 use App\Models\Persona;
-use App\Models\Sucursal;
 use App\Models\Vehiculo;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
@@ -20,6 +18,11 @@ class DashboardManager extends Component
     public function boot(): void
     {
         abort_unless(auth()->check(), 403);
+    }
+
+    public function mount(): mixed
+    {
+        return auth()->user()?->isDigitador() ? $this->redirectRoute('resources.cabecera.index') : null;
     }
 
     public function render(): View

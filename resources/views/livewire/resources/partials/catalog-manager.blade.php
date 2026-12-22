@@ -64,9 +64,11 @@
                             @endforeach
                             <td>
                                 <div class="row-actions">
+                                    @if ($catalogCanManage)
                                     <button wire:click="view({{ $record->getKey() }})" class="text-button" type="button">Ver</button>
                                     <button wire:click="edit({{ $record->getKey() }})" class="text-button" type="button">Editar</button>
                                     <button wire:click="prepareDelete({{ $record->getKey() }})" class="text-button danger" type="button">Eliminar</button>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

@@ -47,6 +47,10 @@ class ReportesManager extends Component
 
     public string $id_users = '';
 
+    public string $criterio = 'canceladas';
+
+    public string $ciudad_origen = '';
+
     /** @var array<string, array{label: string, bloque: string}> */
     public array $reportMeta = [
         'cliente_xfacturar' => ['label' => 'Guías por facturar (por cliente)', 'bloque' => 'cliente'],
@@ -133,6 +137,8 @@ class ReportesManager extends Component
         if ($bloque !== 'usuario') {
             $this->id_users = '';
             $this->userSearch = '';
+            $this->criterio = 'canceladas';
+            $this->ciudad_origen = '';
         }
         if ($this->tipo_reporte === 'cierres_diarios' && $this->id_users === '' && Auth::user()) {
             $this->id_users = (string) Auth::id();
@@ -246,6 +252,12 @@ class ReportesManager extends Component
             } elseif ($bloque === 'usuario') {
                 $rules['id_users'] = ['required'];
                 $payload['id_users'] = $this->id_users !== '' ? $this->id_users : (string) Auth::id();
+                if ($this->tipo_reporte === 'cierres_diarios') {
+                    $rules['criterio'] = ['required', 'in:canceladas,emitidas'];
+                    $rules['ciudad_origen'] = ['nullable', 'string', 'max:50'];
+                    $payload['criterio'] = $this->criterio;
+                    $payload['ciudad_origen'] = $this->ciudad_origen;
+                }
             }
 
             if (in_array($bloque, ['origen', 'destino'], true)) {

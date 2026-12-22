@@ -99,7 +99,9 @@ class ReportesController extends Controller
             'fecha_inicio' => 'required|date',
             'fecha_final' => 'required|date|after_or_equal:fecha_inicio',
             'nom_remitente' => 'nullable|string|max:150',
-            'ciudad_origen' => $esSeleccionCombinada ? 'nullable' : 'required_if:tipo_reporte,manifiesto_origen|nullable',
+            'ciudad_origen' => $request->input('tipo_reporte') === 'cierres_diarios'
+                ? 'nullable|string|max:50'
+                : ($esSeleccionCombinada ? 'nullable' : 'required_if:tipo_reporte,manifiesto_origen|nullable'),
             'ciudad_origen.*' => 'string|max:100',
             'ciudad_destino' => $esSeleccionCombinada ? 'nullable|array' : 'required_if:tipo_reporte,manifiesto_destino|nullable|array',
             'ciudad_destino.*' => 'string|max:100',
@@ -113,12 +115,14 @@ class ReportesController extends Controller
             'ubicaciones_destino.*' => 'required|string|distinct|max:40',
             'id_users' => 'nullable|integer',
             'id_sucursal' => 'nullable|integer',
+            'criterio' => 'nullable|in:canceladas,emitidas',
         ], [
             'fecha_final.after_or_equal' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
         ]);
 
         $tipo = $validated['tipo_reporte'];
         $validated['origen_legacy'] = isset($validated['ciudad_origen']) && ! is_array($validated['ciudad_origen']);
+        $origenCierre = $tipo === 'cierres_diarios' ? ($validated['ciudad_origen'] ?? null) : null;
         $validated['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
         $validated['ciudad_destino'] = $this->normalizarLista($validated['ciudad_destino'] ?? []);
         $direccionCiudad = $this->reportService->direccionCiudad($tipo);
@@ -172,6 +176,10 @@ class ReportesController extends Controller
         }
 
         $formato = $validated['formato'];
+        if ($tipo === 'cierres_diarios') {
+            $validated['ciudad_origen'] = $origenCierre;
+            $validated['criterio'] = $validated['criterio'] ?? 'canceladas';
+        }
         $datos = $this->reportService->obtenerDatos($tipo, $validated);
 
         // Construimos el título dinámico incluyendo el cliente, ciudad, sucursal o usuario
@@ -182,6 +190,9 @@ class ReportesController extends Controller
             $tituloReporte.'_'.$validated['fecha_inicio'].'_al_'.$validated['fecha_final'],
             '_'
         );
+        if ($tipo === 'cierres_diarios') {
+            $baseNombre = 'CierresDiarios';
+        }
 
         if ($formato === 'excel') {
             return Excel::download(
@@ -195,14 +206,20 @@ class ReportesController extends Controller
             );
         }
 
+        $pdfFilters = $validated;
+        if ($tipo === 'cierres_diarios') {
+            $pdfFilters['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
+        }
         $pdf = Pdf::loadView('reports.pdf.plantilla_maestra', [
             'titulo' => $tituloReporte,
-            'filtros' => $validated,
+            'filtros' => $pdfFilters,
             'guias' => $datos['guias'],
             'total_valor' => $datos['total_valor'],
             'total_bultos' => $datos['total_bultos'],
             'total_guias' => $datos['total_guias'],
             'resumenRutas' => $datos['resumenRutas'],
+            'guiasXciudad' => $datos['guiasXciudad'],
+            'sumaXciudad' => $datos['sumaXciudad'],
             'tipo' => $tipo,
         ])->setPaper('a4', 'landscape');
 

@@ -142,6 +142,7 @@ class CabeceraManager extends Component
 
     public function edit(int $id): void
     {
+        abort_if($this->currentUser()?->isDigitador(), 403);
         $this->loadGuide($id);
         $this->isEditing = true;
         $this->isViewing = false;
@@ -151,6 +152,7 @@ class CabeceraManager extends Component
 
     public function view(int $id): void
     {
+        abort_if($this->currentUser()?->isDigitador(), 403);
         $this->loadGuide($id);
         $this->isEditing = true;
         $this->isViewing = true;
@@ -256,6 +258,7 @@ class CabeceraManager extends Component
     public function save(): void
     {
         $currentUser = $this->currentUser();
+        abort_if($currentUser?->isDigitador() && ($this->isEditing || $this->selectedId !== null), 403);
         $currentUserId = Auth::id();
         $guide = $this->isEditing ? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId) : null;
 
@@ -438,6 +441,7 @@ class CabeceraManager extends Component
 
     public function prepareDelete(int $id): void
     {
+        abort_if($this->currentUser()?->isDigitador(), 403);
         $currentUser = $this->currentUser();
         $guide = Cabecera::query()->findOrFail($id);
 
@@ -452,6 +456,7 @@ class CabeceraManager extends Component
 
     public function confirmDelete(): void
     {
+        abort_if($this->currentUser()?->isDigitador(), 403);
         if ($this->deleteId === null) {
             $this->alertError('No se pudo eliminar', 'Selecciona una guía válida e inténtalo nuevamente.');
 
@@ -502,6 +507,7 @@ class CabeceraManager extends Component
             'clientResults' => $clientResults,
             'showNoClientResults' => $shouldSearchClients && $clientResults->isEmpty(),
             'guides' => Cabecera::query()
+                ->when($this->currentUser()?->isDigitador(), fn ($query) => $query->whereRaw('1 = 0'))
                 ->forGuideManagement($this->currentUser())
                 ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'), 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
                 ->when($search !== '', function ($query) use ($search): void {

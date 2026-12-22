@@ -84,8 +84,12 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function isBranchRestricted(): bool
     {
-        // Es restringido si tiene una sucursal asignada y NO es Administrador o Super Admin
-        return ! empty($this->id_sucursal) && ! $this->hasAnyRole(['Super Admin', 'Administrador']);
+        return ! empty($this->id_sucursal) && ! $this->isAdministrator() && ! $this->isDigitador();
+    }
+
+    public function isDigitador(): bool
+    {
+        return $this->hasAnyRole(['Digitador', 'digitador', 'DIGITADOR']) && ! $this->isAdministrator();
     }
 
     public function isAdministrator(): bool

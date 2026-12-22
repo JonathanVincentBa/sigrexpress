@@ -200,7 +200,18 @@ abstract class BaseCatalogManager extends Component
             'hasStatus' => array_key_exists('estado', $definition['fields']),
             'extraFilters' => $definition['filters'] ?? [],
             'searchPlaceholder' => $definition['searchPlaceholder'] ?? 'Buscar registros...',
+            'catalogCanManage' => $this->canManageCatalog(),
         ]);
+    }
+
+    protected function canManageCatalog(): bool
+    {
+        return true;
+    }
+
+    protected function scopeCatalogQuery(Builder $query): Builder
+    {
+        return $query;
     }
 
     /**
@@ -241,7 +252,7 @@ abstract class BaseCatalogManager extends Component
             }
         }
 
-        return $query;
+        return $this->scopeCatalogQuery($query);
     }
 
     private function loadRecord(int $id): void

@@ -47,6 +47,7 @@ it('creates official roles and permissions and migrates mapped legacy assignment
     $driverRole = Role::query()->where('name', 'Chofer')->firstOrFail();
     $clientRole = Role::query()->where('name', 'CLIENTE')->firstOrFail();
     $superAdminRole = Role::query()->where('name', 'Super Admin')->firstOrFail();
+    $digitadorRole = Role::query()->where('name', 'Digitador')->firstOrFail();
     $allPermissions = Permission::query()->where('guard_name', 'web')->orderBy('name')->pluck('name')->all();
 
     expect($administrator->fresh()->hasRole('Administrador'))->toBeTrue()
@@ -54,6 +55,7 @@ it('creates official roles and permissions and migrates mapped legacy assignment
         ->and($secretary->fresh()->hasRole('Secretaria'))->toBeTrue()
         ->and($administratorRole->permissions->pluck('name')->sort()->values()->all())->toBe($allPermissions)
         ->and($superAdminRole->permissions->pluck('name')->sort()->values()->all())->toBe($allPermissions)
+        ->and($digitadorRole->permissions->pluck('name')->sort()->values()->all())->toBe(['clientes.gestionar', 'clientes.ver', 'guias.crear', 'guias.ver'])
         ->and($secretaryRole->permissions->pluck('name')->sort()->values()->all())->toBe([
             'cajas.cerrar',
             'cajas.gestionar',
@@ -74,7 +76,7 @@ it('creates official roles and permissions and migrates mapped legacy assignment
         ])
         ->and($clientRole->permissions->pluck('name')->all())->toBe(['guias.consultar']);
 
-    $this->assertDatabaseCount('roles', 5);
+    $this->assertDatabaseCount('roles', 6);
     $this->assertDatabaseCount('permissions', 21);
     $this->assertDatabaseHas('legacy_import_mappings', [
         'source_table' => 'rol',
