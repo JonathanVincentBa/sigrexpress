@@ -568,8 +568,7 @@
             ],
 
             // MENSUALIZADOS
-            ['value' => 'mensual_envio', 'label' => 'Mensual por envío (Excel)', 'categoria' => 'mensualizados'],
-            ['value' => 'mensual_ciudad', 'label' => 'Mensual por ciudad (Excel)', 'categoria' => 'mensualizados'],
+            
             [
                 'value' => 'sucursal_xfacturar_canceladas',
                 'label' => 'Guías por facturar canceladas (por sucursal origen)',
