@@ -13,13 +13,60 @@ use Illuminate\Validation\ValidationException;
 
 class GuideReportService
 {
+    public const LEGACY_REPORTS = [
+        'cliente_xfacturar' => ['cliente', 'Por-Facturar.pdf', 'reportes.clientes.pdf.xfacturar'],
+        'cliente_xfacturar_canceladas' => ['cliente', 'Por-Facturar-Canceladas.pdf', 'reportes.clientes.pdf.xfacturarCanceladas'],
+        'cliente_xfacturar_xpagar' => ['cliente', 'Por-Facturar-Por-Pagar.pdf', 'reportes.clientes.pdf.xfacturarxPagar'],
+        'cliente_xfacturar_xpagar_todos' => ['ninguno', 'Por-Facturar-Por-Pagar-Todos.pdf', 'reportes.clientes.pdf.xfacturarxPagarTodos'],
+        'cliente_todas_formas_pago' => ['cliente', 'Todas-Formas-Pago.pdf', 'reportes.clientes.pdf.xTodasFormasPago'],
+        'mensual_envio' => ['destino', 'Mensual-Por-Envio.xlsx', 'MensualXEnvioExport'],
+        'mensual_ciudad' => ['origen', 'Mensual-Por-Envio.xlsx', 'MensualXCiudadExport'],
+        'anuladas' => ['ninguno', 'GuiasAnuladas.pdf', 'reportes.mensual.pdf.anuladas'],
+        'manifiesto_destino' => ['destino', 'ManifiestoXciudadesDestino.pdf', 'reportes.varios.pdf.xenvio'],
+        'manifiesto_origen' => ['origen', 'ManifiestoXciudadesOrigen.pdf', 'reportes.varios.pdf.xciudad'],
+        'cobro_pendiente' => ['destino', 'ManifiestoXpagarAlCobro.pdf', 'reportes.varios.pdf.xpagar'],
+        'cobro_pendiente_excel' => ['destino', 'Por-Pagar.xlsx', 'VariosExport'],
+        'cobro_pagado' => ['destino', 'ManifiestoPagadoAlCobro.pdf', 'reportes.varios.pdf.pagado'],
+        'cierres_diarios' => ['usuario', 'CierresDiarios.pdf', 'reportes.varios.pdf.cierreDiarios'],
+        'sucursal_xfacturar_canceladas' => ['origen', 'XFacturarCanceladas.pdf', 'reportes.varios.pdf.xfacturarCanceladas'],
+        'sucursal_xfacturar_xpagar' => ['origen', 'XFacturarxPagar.pdf', 'reportes.varios.pdf.xfacturarxPagar'],
+    ];
+
+    public function tipoReporte(string $tipo, string $formato = 'pdf'): string
+    {
+        return match ($tipo) {
+            'mensual_envio', 'mensual_ciudad' => $tipo,
+            'cobro_pendiente_excel' => 'cobro_pendiente',
+            default => $tipo,
+        };
+    }
+
+    public function definition(string $tipo, string $formato = 'pdf'): ?array
+    {
+        if ($tipo === 'cliente_xfacturar' && $formato === 'excel') {
+            return ['cliente', 'Por-Facturar.xlsx', 'ClienteXFacturarExport'];
+        }
+        if ($tipo === 'cobro_pendiente' && $formato === 'excel') {
+            return ['destino', 'Por-Pagar.xlsx', 'VariosExport'];
+        }
+
+        return self::LEGACY_REPORTS[$tipo] ?? null;
+    }
+
     public function direccionCiudad(string $tipo): ?string
     {
         return match ($tipo) {
             'manifiesto_origen', 'sucursal_xfacturar_canceladas', 'sucursal_xfacturar_xpagar' => 'origen',
             'manifiesto_destino', 'cobro_pendiente', 'cobro_pagado' => 'destino',
+            'mensual_envio' => 'destino',
+            'mensual_ciudad' => 'origen',
             default => null,
         };
+    }
+
+    public function esMensual(string $tipo): bool
+    {
+        return in_array($tipo, ['mensual_envio', 'mensual_ciudad'], true);
     }
 
     /**
@@ -76,13 +123,15 @@ class GuideReportService
      */
     public function obtenerDatos(string $tipo, array $filtros): array
     {
+        $tipo = $this->tipoReporte($tipo, $filtros['formato'] ?? 'pdf');
+        $filtros['ciudad_origen'] = $filtros['ciudad_origen'] ?? $filtros['ciudad'] ?? null;
         if ($tipo === 'cierres_diarios') {
             return $this->obtenerCierreDiarioUsuario(
                 (int) ($filtros['id_users'] ?? 0),
                 $filtros['fecha_inicio'],
                 $filtros['fecha_final'],
                 isset($filtros['id_sucursal']) ? (int) $filtros['id_sucursal'] : null,
-                $filtros['criterio'] ?? 'canceladas',
+                $filtros['criterio'] ?? 'emitidas',
                 $filtros['ciudad_origen'] ?? null,
             );
         }
@@ -98,7 +147,7 @@ class GuideReportService
         string $criterio = 'canceladas',
         string|array|null $ciudadOrigen = null,
     ): array {
-        if (! in_array($criterio, ['canceladas', 'emitidas'], true)) {
+        if (! in_array($criterio, ['canceladas', 'emitidas', 'actualizado'], true)) {
             throw ValidationException::withMessages(['criterio' => 'Selecciona un criterio de cierre válido.']);
         }
 
@@ -141,13 +190,18 @@ class GuideReportService
             ->leftJoin('users as u', 'c.id_users', '=', 'u.id');
 
         if ($tipo === 'cierres_diarios') {
-            $fechaCierre = $criterioCierre === 'emitidas' ? 'c.fecha_emision' : 'c.fecha_cancelacion';
+            $fechaCierre = match ($criterioCierre) {
+                'emitidas' => 'c.fecha_emision',
+                'actualizado' => 'c.updated_at',
+                default => 'c.fecha_cancelacion',
+            };
             $query->whereNull('c.deleted_at')
                 ->whereNotNull($fechaCierre)
                 ->where($fechaCierre, '>=', CarbonImmutable::parse($desde)->toDateString().' 00:00:00')
                 ->where($fechaCierre, '<', CarbonImmutable::parse($hasta)->addDay()->toDateString().' 00:00:00');
         } else {
-            $query->whereBetween(DB::raw('DATE(c.fecha_emision)'), [$desde, $hasta]);
+            $query->where('c.fecha_emision', '>=', CarbonImmutable::parse($desde)->toDateString().' 00:00:00')
+                ->where('c.fecha_emision', '<', CarbonImmutable::parse($hasta)->addDay()->toDateString().' 00:00:00');
         }
 
         // Filtra por la sucursal indicada o por una o varias ciudades/agencias de origen
@@ -162,16 +216,7 @@ class GuideReportService
                 return;
             }
 
-            $ids = array_map('intval', array_filter($origenes, 'is_numeric'));
-
-            $q->where(function ($origen) use ($origenes, $ids) {
-                $origen->whereIn('c.ciudad_origen', $origenes)
-                    ->orWhereIn('s.nombre', $origenes);
-
-                if ($ids !== []) {
-                    $origen->orWhereIn('c.id_sucursal', $ids);
-                }
-            });
+            $q->whereIn('c.ciudad_origen', $origenes);
         };
 
         if (in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true) && ! array_key_exists('ubicaciones_resueltas_origen', $filtros)) {
@@ -218,10 +263,14 @@ class GuideReportService
         } else {
             $query->where('c.estado', '1');
         }
+        $query->whereNull('c.deleted_at');
 
         if ($usaUbicaciones) {
             foreach (['origen', 'destino'] as $direccion) {
                 $ubicaciones = $filtros['ubicaciones_resueltas_'.$direccion] ?? [];
+                if ($this->esMensual($tipo)) {
+                    continue;
+                }
                 if ($tipo === 'manifiesto_destino' && $direccion === 'destino') {
                     $this->filtrarDestinoManifiesto($query, $ubicaciones);
                 } else {
@@ -259,6 +308,20 @@ class GuideReportService
                 $query->where('c.nom_remitente', $remitente);
                 break;
 
+            case 'mensual_envio':
+                $ciudades = $usaUbicaciones
+                    ? array_unique(array_column($filtros['ubicaciones_resueltas_destino'] ?? [], 'ciudad'))
+                    : (array) $ciudadesDestino;
+                $query->whereIn('c.ciudad_destino', $ciudades);
+                break;
+
+            case 'mensual_ciudad':
+                $ciudades = $usaUbicaciones
+                    ? array_unique(array_column($filtros['ubicaciones_resueltas_origen'] ?? [], 'ciudad'))
+                    : $origenes;
+                $query->whereIn('c.ciudad_origen', $ciudades);
+                break;
+
                 // --- BLOQUE MANIFIESTOS Y VARIOS ---
             case 'manifiesto_destino':
             case 'manifiesto_origen':
@@ -274,9 +337,6 @@ class GuideReportService
                 break;
 
             case 'cobro_pendiente':
-                if ($usaUbicaciones) {
-                    $query->whereNull('c.deleted_at');
-                }
                 if (! $usaUbicaciones) {
                     $query->whereIn('c.ciudad_destino', (array) $ciudadesDestino);
                 }
@@ -297,7 +357,9 @@ class GuideReportService
                 if ($sucursalId !== null && $sucursalId !== '' && $origenes !== []) {
                     $query->whereIn('c.ciudad_origen', $origenes);
                 }
-                if ($criterioCierre === 'emitidas') {
+                if ($criterioCierre === 'actualizado') {
+                    $query->where('c.id_users_update', $usuarioId);
+                } elseif ($criterioCierre === 'emitidas') {
                     $query->where('c.id_users', $usuarioId)->where('c.id_forma_pago', 1);
                 } else {
                     $query->where('c.id_users_update', $usuarioId)->where('c.estatus_cobro', 'Cancelado');
@@ -331,6 +393,7 @@ class GuideReportService
             'c.num_guia',
             'c.fecha_emision',
             'c.fecha_cancelacion',
+            'c.updated_at',
             'c.ciudad_origen',
             's.nombre as agencia_origen',
             'cs.descripcion as ciudad_agencia',
@@ -353,6 +416,7 @@ class GuideReportService
                 'c.num_guia',
                 'c.fecha_emision',
                 'c.fecha_cancelacion',
+                'c.updated_at',
                 'c.ciudad_origen',
                 's.nombre',
                 'cs.descripcion',
@@ -368,7 +432,7 @@ class GuideReportService
                 'f.descripcion',
                 'u.name',
             ])
-            ->orderBy($tipo === 'cierres_diarios' && $criterioCierre !== 'emitidas' ? 'c.fecha_cancelacion' : 'c.fecha_emision', 'asc')
+            ->orderBy($tipo === 'cierres_diarios' && $criterioCierre === 'actualizado' ? 'c.updated_at' : ($tipo === 'cierres_diarios' && $criterioCierre !== 'emitidas' ? 'c.fecha_cancelacion' : 'c.fecha_emision'), 'asc')
             ->orderBy('c.id_cabecera', 'asc')
             ->get()
             ->each(function (object $guia) use ($tipo, $usaUbicaciones): void {
@@ -420,6 +484,10 @@ class GuideReportService
             'resumenRutas' => $resumenRutas,
             'guiasXciudad' => $guias,
             'sumaXciudad' => $guias->sum('valor_guia'),
+            'suma' => $guias->sum('valor_guia'),
+            'contarXciudad' => $guias->count(),
+            'guiasXenvio' => $guias,
+            'guiasAnuladas' => $tipo === 'anuladas' ? $guias : collect(),
         ];
     }
 

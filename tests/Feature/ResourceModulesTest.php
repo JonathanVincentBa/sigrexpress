@@ -659,7 +659,7 @@ it('shows only destination and ignores hidden origins for a destination manifest
     $origin = $city->id_ciudad.':'.$branch->id_sucursal;
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $second): bool {
+        ->with('reportes.varios.pdf.xenvio', Mockery::on(function (array $data) use ($first, $second): bool {
             return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
                 $first->id_cabecera, $second->id_cabecera,
             ] && $data['filtros']['ciudad_origen'] === [];
@@ -697,7 +697,7 @@ it('shows only origin and ignores hidden destinations for an origin manifest', f
     $destination = $loja->id_ciudad.':0';
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $second): bool {
+        ->with('reportes.varios.pdf.xciudad', Mockery::on(function (array $data) use ($first, $second): bool {
             return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
                 $first->id_cabecera, $second->id_cabecera,
             ] && $data['filtros']['ciudad_destino'] === [];
@@ -881,7 +881,7 @@ it('uses destination agency names from the selection when generating the manifes
 
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($first, $nullAgency, $cityOnly, $idMatch): bool {
+        ->with('reportes.varios.pdf.xenvio', Mockery::on(function (array $data) use ($first, $nullAgency, $cityOnly, $idMatch): bool {
             return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [
                 $first->id_cabecera, $cityOnly->id_cabecera, $nullAgency->id_cabecera, $idMatch->id_cabecera,
             ] && $data['filtros']['ciudad_destino'] === ['AMBATO - BODEGA A2', 'LOJA'];
@@ -974,7 +974,7 @@ it('applies combined city and agency filters to every city report and its pdf', 
     ]))->assertSessionHasErrors('ubicaciones_'.$direccion);
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(function (array $data) use ($direccion, $matched, $cityOnly, $city, $branch): bool {
+        ->with(Mockery::on(fn (string $view): bool => in_array($view, ['reportes.varios.pdf.xpagar', 'reportes.varios.pdf.pagado', 'reportes.varios.pdf.xfacturarCanceladas', 'reportes.varios.pdf.xfacturarxPagar'], true)), Mockery::on(function (array $data) use ($direccion, $matched, $cityOnly, $city, $branch): bool {
             return $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$matched->id_cabecera, $cityOnly->id_cabecera]
                 && (float) $data['total_valor'] === 18.0
                 && $data['filtros']['ciudad_'.$direccion] === [$city->descripcion.' - '.$branch->nombre, 'LOJA'];
@@ -1045,7 +1045,7 @@ it('consolidates pending cash-on-delivery guides across destinations with and wi
     $this->actingAs($user);
     $pdf = app('dompdf.wrapper');
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(fn (array $data): bool => $data['total_guias'] === 3 && (float) $data['total_valor'] === 60.0))
+        ->with('reportes.varios.pdf.xpagar', Mockery::on(fn (array $data): bool => $data['total_guias'] === 3 && (float) $data['total_valor'] === 60.0))
         ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
     $this->post(route('reports.generar'), [
         'tipo_reporte' => 'cobro_pendiente', 'formato' => 'pdf', 'fecha_inicio' => '2026-02-02',
@@ -1055,6 +1055,54 @@ it('consolidates pending cash-on-delivery guides across destinations with and wi
     $export = new ReporteGeneralExport($report['guias'], 'Al cobro', ['tipo_reporte' => 'cobro_pendiente'], $report);
     expect($export->collection()->count())->toBe(3)
         ->and((float) $export->collection()->sum('valor_guia'))->toBe(60.0);
+});
+
+it('keeps the legacy report filenames and required blocks separate', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    $this->actingAs($user);
+
+    foreach ([
+        'cliente_xfacturar' => ['Por-Facturar.pdf', 'nom_remitente'],
+        'cliente_xfacturar_canceladas' => ['Por-Facturar-Canceladas.pdf', 'nom_remitente'],
+        'cliente_xfacturar_xpagar' => ['Por-Facturar-Por-Pagar.pdf', 'nom_remitente'],
+        'cliente_todas_formas_pago' => ['Todas-Formas-Pago.pdf', 'nom_remitente'],
+        'cierres_diarios' => ['CierresDiarios.pdf', 'id_users'],
+    ] as $type => [$file, $field]) {
+        $this->post(route('reports.generar'), [
+            'tipo_reporte' => $type, 'formato' => 'pdf', 'fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-02',
+        ])->assertSessionHasErrors($field);
+        expect(app(GuideReportService::class)->definition($type)[1])->toBe($file);
+    }
+    $this->post(route('reports.generar'), [
+        'tipo_reporte' => 'cliente_xfacturar_xpagar_todos', 'formato' => 'pdf', 'fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-02',
+    ])->assertOk()->assertDownload('Por-Facturar-Por-Pagar-Todos.pdf');
+    $this->post(route('reports.generar'), [
+        'tipo_reporte' => 'anuladas', 'formato' => 'pdf', 'fecha_inicio' => '2026-02-02', 'fecha_final' => '2026-02-02',
+    ])->assertOk()->assertDownload('GuiasAnuladas.pdf');
+});
+
+it('filters monthly reports by city only and keeps the legacy Excel names', function () {
+    $user = User::factory()->create();
+    [$branch, $reason, $payment, $city, , , $person] = createGuideReferences();
+    $other = $branch->replicate()->fill(['nombre' => 'Otra agencia']);
+    $other->save();
+    foreach ([$branch, $other] as $i => $destination) {
+        createGuideRecord($user, $branch, $reason, $payment, $city, $person, [
+            'num_guia' => 940 + $i, 'estado' => '1', 'ciudad_destino' => 'Quito', 'id_sucursal_destino' => $destination->id_sucursal,
+        ]);
+    }
+    $service = app(GuideReportService::class);
+    $options = $service->opcionesUbicaciones();
+    $selection = $service->resolverUbicaciones([$city->id_ciudad.':'.$branch->id_sucursal], 'ubicaciones_destino', $options);
+    $report = $service->obtenerDatos('mensual_envio', [
+        'fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString(),
+        'ubicaciones_resueltas_origen' => [], 'ubicaciones_resueltas_destino' => $selection,
+    ]);
+    expect($report['total_guias'])->toBe(2)
+        ->and($service->definition('mensual_envio', 'excel')[1])->toBe('Mensual-Por-Envio.xlsx')
+        ->and($service->definition('mensual_ciudad', 'excel')[1])->toBe('Mensual-Por-Envio.xlsx')
+        ->and($service->definition('cobro_pendiente', 'excel')[1])->toBe('Por-Pagar.xlsx');
 });
 
 it('includes unrestricted origin cities alongside selected origin agencies', function () {

@@ -40,12 +40,15 @@ class CajaReportController extends Controller
             $validated['fecha'],
             $validated['fecha'],
             $actor->isBranchRestricted() && ! $actor->canManageGuidesAcrossBranches() ? $actor->id_sucursal : null,
+            'actualizado',
         );
 
         return Pdf::loadView('caja.reportes.usuario', [
             'usuario' => $targetUser,
             'guias' => $datos['guias'],
             'total' => $datos['total_valor'],
+            'suma' => $datos['suma'],
+            'users' => $targetUser,
             'fecha' => $validated['fecha'],
         ])->setPaper('a4', 'portrait')->download('CajaUsuario.pdf');
     }

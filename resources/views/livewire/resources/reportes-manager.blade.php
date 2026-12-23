@@ -568,6 +568,8 @@
             ],
 
             // MENSUALIZADOS
+            ['value' => 'mensual_envio', 'label' => 'Mensual por envío (Excel)', 'categoria' => 'mensualizados'],
+            ['value' => 'mensual_ciudad', 'label' => 'Mensual por ciudad (Excel)', 'categoria' => 'mensualizados'],
             [
                 'value' => 'sucursal_xfacturar_canceladas',
                 'label' => 'Guías por facturar canceladas (por sucursal origen)',
@@ -1028,13 +1030,6 @@
                 @else
                     <div class="rm-field" wire:key="usuario-wrap-{{ $tipo_reporte }}">
                         @if ($tipo_reporte === 'cierres_diarios')
-                            <div class="rm-field">
-                                <label for="criterio_cierre">Criterio del cierre</label>
-                                <select id="criterio_cierre" class="control" wire:model.live="criterio">
-                                    <option value="canceladas">Guías canceladas (usuario y fecha de cancelación)</option>
-                                    <option value="emitidas">Guías emitidas en efectivo (criterio legado)</option>
-                                </select>
-                            </div>
                             <div class="rm-field">
                                 <label for="ciudad_origen_cierre">Ciudad de origen (opcional)</label>
                                 <input id="ciudad_origen_cierre" class="control" wire:model.live.debounce.300ms="ciudad_origen" placeholder="Ej.: QUITO">

@@ -2,7 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\ClienteXFacturarExport;
+use App\Exports\MensualXCiudadExport;
+use App\Exports\MensualXEnvioExport;
 use App\Exports\ReporteGeneralExport;
+use App\Exports\VariosExport;
 use App\Models\User;
 use App\Services\GuideReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -93,6 +97,33 @@ class ReportesController extends Controller
         @set_time_limit(180);
 
         $esSeleccionCombinada = $request->exists('ubicaciones_origen') || $request->exists('ubicaciones_destino');
+        $tipoEntrada = (string) $request->input('tipo_reporte', '');
+        $definicionEntrada = GuideReportService::LEGACY_REPORTS[$tipoEntrada] ?? null;
+        $alias = match ($tipoEntrada) {
+            'cliente_xfacturar' => $request->input('formato') === 'excel' ? '1' : '',
+            'cliente_xfacturar_canceladas' => '2',
+            'cliente_xfacturar_xpagar' => '3',
+            'cliente_todas_formas_pago' => '4',
+            'cliente_xfacturar_xpagar_todos' => '5',
+            'mensual_envio' => '3',
+            'mensual_ciudad' => '2',
+            'anuladas' => '4',
+            'manifiesto_destino' => '3',
+            'manifiesto_origen' => '2',
+            'cobro_pendiente' => $request->input('formato') === 'excel' || $tipoEntrada === 'cobro_pendiente_excel' ? '9' : '4',
+            'cobro_pendiente_excel' => '9',
+            'cobro_pagado' => '5',
+            'cierres_diarios' => '6',
+            'sucursal_xfacturar_canceladas' => '7',
+            'sucursal_xfacturar_xpagar' => '8',
+            default => '',
+        };
+        if ($alias !== '') {
+            $request->merge([
+                'fecha_inicio' => $request->input('fecha_inicio', $request->input('fecha_inicio_'.$alias)),
+                'fecha_final' => $request->input('fecha_final', $request->input('fecha_final_'.$alias)),
+            ]);
+        }
         $validated = $request->validate([
             'tipo_reporte' => 'required|string',
             'formato' => 'required|in:pdf,excel',
@@ -116,11 +147,32 @@ class ReportesController extends Controller
             'id_users' => 'nullable|integer',
             'id_sucursal' => 'nullable|integer',
             'criterio' => 'nullable|in:canceladas,emitidas',
+            'ciudad' => 'nullable',
         ], [
             'fecha_final.after_or_equal' => 'La fecha final debe ser igual o posterior a la fecha inicial.',
         ]);
 
         $tipo = $validated['tipo_reporte'];
+        if (isset($validated['ciudad']) && ! isset($validated['ciudad_origen'])) {
+            $validated['ciudad_origen'] = $validated['ciudad'];
+        }
+        if ($definicionEntrada !== null) {
+            $bloque = $definicionEntrada[0];
+            if ($bloque === 'cliente' && empty($validated['nom_remitente'])) {
+                throw ValidationException::withMessages(['nom_remitente' => 'Selecciona un cliente.']);
+            }
+            if ($bloque === 'usuario' && empty($validated['id_users'])) {
+                throw ValidationException::withMessages(['id_users' => 'Selecciona un usuario.']);
+            }
+            if (in_array($bloque, ['origen', 'destino'], true) && ! $esSeleccionCombinada) {
+                $campo = $bloque === 'origen' ? 'ciudad_origen' : 'ciudad_destino';
+                $ciudades = $request->input($campo, $request->input('ciudad'));
+                if (empty($ciudades)) {
+                    throw ValidationException::withMessages([$campo => 'Selecciona al menos una ciudad.']);
+                }
+                $validated[$campo] = $this->normalizarLista($ciudades);
+            }
+        }
         $validated['origen_legacy'] = isset($validated['ciudad_origen']) && ! is_array($validated['ciudad_origen']);
         $origenCierre = $tipo === 'cierres_diarios' ? ($validated['ciudad_origen'] ?? null) : null;
         $validated['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
@@ -178,7 +230,13 @@ class ReportesController extends Controller
         $formato = $validated['formato'];
         if ($tipo === 'cierres_diarios') {
             $validated['ciudad_origen'] = $origenCierre;
-            $validated['criterio'] = $validated['criterio'] ?? 'canceladas';
+            $validated['criterio'] = 'emitidas';
+        }
+        if ($this->reportService->esMensual($tipo) && $esSeleccionCombinada) {
+            $direccion = $this->reportService->direccionCiudad($tipo);
+            $opciones = $this->reportService->opcionesUbicaciones();
+            $seleccion = $this->reportService->resolverUbicaciones($validated['ubicaciones_'.$direccion] ?? [], 'ubicaciones_'.$direccion, $opciones);
+            $validated['ciudad_'.$direccion] = array_values(array_unique(array_column($seleccion, 'ciudad')));
         }
         $datos = $this->reportService->obtenerDatos($tipo, $validated);
 
@@ -190,13 +248,28 @@ class ReportesController extends Controller
             $tituloReporte.'_'.$validated['fecha_inicio'].'_al_'.$validated['fecha_final'],
             '_'
         );
-        if ($tipo === 'cierres_diarios') {
-            $baseNombre = 'CierresDiarios';
+        $definicion = $this->reportService->definition($tipo, $formato);
+        if ($definicion !== null) {
+            $baseNombre = pathinfo($definicion[1], PATHINFO_FILENAME);
+        }
+        if (in_array($tipo, ['mensual_envio', 'mensual_ciudad'], true) && $formato !== 'excel') {
+            throw ValidationException::withMessages(['formato' => 'Este reporte solo está disponible en Excel.']);
+        }
+        if ($definicion !== null && $definicion[0] === 'cliente' && empty($validated['nom_remitente'])) {
+            throw ValidationException::withMessages(['nom_remitente' => 'Selecciona un cliente.']);
         }
 
         if ($formato === 'excel') {
+            $export = match ($tipo) {
+                'mensual_envio' => MensualXEnvioExport::class,
+                'mensual_ciudad' => MensualXCiudadExport::class,
+                'cobro_pendiente', 'cobro_pendiente_excel' => VariosExport::class,
+                'cliente_xfacturar' => ClienteXFacturarExport::class,
+                default => ReporteGeneralExport::class,
+            };
+
             return Excel::download(
-                new ReporteGeneralExport($datos['guias'], $tituloReporte, $validated, $datos),
+                new $export($datos['guias'], $tituloReporte, $validated, $datos),
                 $baseNombre.'.xlsx',
                 \Maatwebsite\Excel\Excel::XLSX,
                 [
@@ -210,7 +283,7 @@ class ReportesController extends Controller
         if ($tipo === 'cierres_diarios') {
             $pdfFilters['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
         }
-        $pdf = Pdf::loadView('reports.pdf.plantilla_maestra', [
+        $pdf = Pdf::loadView($definicion !== null && $formato === 'pdf' ? $definicion[2] : 'reports.pdf.plantilla_maestra', [
             'titulo' => $tituloReporte,
             'filtros' => $pdfFilters,
             'guias' => $datos['guias'],
@@ -220,6 +293,10 @@ class ReportesController extends Controller
             'resumenRutas' => $datos['resumenRutas'],
             'guiasXciudad' => $datos['guiasXciudad'],
             'sumaXciudad' => $datos['sumaXciudad'],
+            'suma' => $datos['suma'],
+            'contarXciudad' => $datos['contarXciudad'],
+            'guiasXenvio' => $datos['guiasXenvio'],
+            'guiasAnuladas' => $datos['guiasAnuladas'],
             'tipo' => $tipo,
         ])->setPaper('a4', 'landscape');
 

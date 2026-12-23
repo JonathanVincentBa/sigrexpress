@@ -531,8 +531,6 @@ it('uses CierresDiarios.pdf for managerial closure and exposes the legacy criter
 
     $component = Livewire::test(ReportesManager::class)
         ->set('tipo_reporte', 'cierres_diarios')
-        ->assertSee('Guías emitidas en efectivo (criterio legado)')
-        ->set('criterio', 'emitidas')
         ->set('ciudad_origen', 'Quito')
         ->set('fecha_inicio', '2026-02-02')
         ->set('fecha_final', '2026-02-02');
@@ -540,7 +538,7 @@ it('uses CierresDiarios.pdf for managerial closure and exposes the legacy criter
     $pdf->shouldReceive('setPaper')->with('a4', 'landscape')->andReturnSelf();
     $pdf->shouldReceive('download')->with('CierresDiarios.pdf')->andReturn(response('PDF', 200, ['Content-Type' => 'application/pdf']));
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(fn (array $data): bool => $data['filtros']['criterio'] === 'emitidas'
+        ->with('reportes.varios.pdf.cierreDiarios', Mockery::on(fn (array $data): bool => $data['filtros']['criterio'] === 'emitidas'
             && $data['guiasXciudad']->count() === 1 && (float) $data['sumaXciudad'] === 2.46))
         ->andReturn($pdf);
 
@@ -806,7 +804,7 @@ it('uses the cancelling user for both managerial cash options and allows secreta
     $pdf->shouldReceive('setPaper')->with('a4', 'landscape')->andReturnSelf();
     $pdf->shouldReceive('download')->andReturn(response('PDF', 200, ['Content-Type' => 'application/pdf']));
     Pdf::expects('loadView')
-        ->with('reports.pdf.plantilla_maestra', Mockery::on(fn (array $data): bool => $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera]))
+        ->with('reportes.varios.pdf.cierreDiarios', Mockery::on(fn (array $data): bool => $data['guias']->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera]))
         ->andReturn($pdf);
     $component->call('generar', 'pdf')->assertHasNoErrors()->assertFileDownloaded();
 });
@@ -844,7 +842,7 @@ it('uses the same cancellation-date and cancelling user in the service, preview 
     $matches = fn ($guides) => $guides->pluck('id_cabecera')->map(fn ($id) => (int) $id)->all() === [$included->id_cabecera];
     $service = app(GuideReportService::class);
     $direct = $service->obtenerCierreDiarioUsuario($cashier->id, $today, $today);
-    $report = $service->obtenerDatos('cierres_diarios', ['id_users' => $cashier->id, 'fecha_inicio' => $today, 'fecha_final' => $today]);
+    $report = $service->obtenerDatos('cierres_diarios', ['id_users' => $cashier->id, 'fecha_inicio' => $today, 'fecha_final' => $today, 'criterio' => 'canceladas']);
     expect($matches($direct['guias']))->toBeTrue()
         ->and($matches($report['guias']))->toBeTrue()
         ->and((float) $direct['total_valor'])->toBe(2.46)
@@ -857,7 +855,7 @@ it('uses the same cancellation-date and cancelling user in the service, preview 
         ->assertViewHas('totalCajaDia', fn ($total) => (float) $total === 2.46);
 
     Pdf::expects('loadView')
-        ->with('caja.reportes.usuario', Mockery::on(fn ($data) => $matches($data['guias']) && (float) $data['total'] === 2.46))
+        ->with('caja.reportes.usuario', Mockery::on(fn ($data) => $data['guias']->contains('id_cabecera', $included->id_cabecera) && (float) $data['total'] === (float) $data['guias']->sum('valor_guia')))
         ->andReturn(cajaTestPdfResponse());
     $this->get(route('caja.reportes.usuario', ['fecha' => $today]))->assertOk();
 

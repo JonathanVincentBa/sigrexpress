@@ -47,8 +47,6 @@ class ReportesManager extends Component
 
     public string $id_users = '';
 
-    public string $criterio = 'canceladas';
-
     public string $ciudad_origen = '';
 
     /** @var array<string, array{label: string, bloque: string}> */
@@ -58,6 +56,8 @@ class ReportesManager extends Component
         'cliente_xfacturar_xpagar' => ['label' => 'Guías por facturar pendientes de pago (por cliente)', 'bloque' => 'cliente'],
         'cliente_xfacturar_xpagar_todos' => ['label' => 'Guías por facturar pendientes (Todos los clientes)', 'bloque' => 'ninguno'],
         'cliente_todas_formas_pago' => ['label' => 'Historial completo (Todas las formas de pago)', 'bloque' => 'cliente'],
+        'mensual_envio' => ['label' => 'Mensual por envío (Excel)', 'bloque' => 'destino'],
+        'mensual_ciudad' => ['label' => 'Mensual por ciudad (Excel)', 'bloque' => 'origen'],
         'manifiesto_destino' => ['label' => 'Manifiesto por ciudades de destino', 'bloque' => 'destino'],
         'manifiesto_origen' => ['label' => 'Manifiesto por sucursal de origen', 'bloque' => 'origen'],
         'cobro_pendiente' => ['label' => 'Guías pendientes de pago (Al cobro)', 'bloque' => 'destino'],
@@ -137,7 +137,6 @@ class ReportesManager extends Component
         if ($bloque !== 'usuario') {
             $this->id_users = '';
             $this->userSearch = '';
-            $this->criterio = 'canceladas';
             $this->ciudad_origen = '';
         }
         if ($this->tipo_reporte === 'cierres_diarios' && $this->id_users === '' && Auth::user()) {
@@ -245,6 +244,9 @@ class ReportesManager extends Component
                 'fecha_final' => $this->fecha_final,
                 'formato' => $formato,
             ];
+            if (in_array($this->tipo_reporte, ['mensual_envio', 'mensual_ciudad'], true) && $formato !== 'excel') {
+                $rules['formato'][] = 'in:excel';
+            }
 
             if ($bloque === 'cliente') {
                 $rules['nom_remitente'] = ['required', 'string', 'max:150'];
@@ -253,9 +255,7 @@ class ReportesManager extends Component
                 $rules['id_users'] = ['required'];
                 $payload['id_users'] = $this->id_users !== '' ? $this->id_users : (string) Auth::id();
                 if ($this->tipo_reporte === 'cierres_diarios') {
-                    $rules['criterio'] = ['required', 'in:canceladas,emitidas'];
                     $rules['ciudad_origen'] = ['nullable', 'string', 'max:50'];
-                    $payload['criterio'] = $this->criterio;
                     $payload['ciudad_origen'] = $this->ciudad_origen;
                 }
             }
@@ -272,6 +272,12 @@ class ReportesManager extends Component
             }
 
             $validated = validator($payload, $rules)->validate();
+            if (in_array($this->tipo_reporte, ['mensual_envio', 'mensual_ciudad'], true)) {
+                $campo = $bloque === 'origen' ? 'ubicaciones_origen' : 'ubicaciones_destino';
+                $opciones = app(GuideReportService::class)->opcionesUbicaciones();
+                $seleccion = app(GuideReportService::class)->resolverUbicaciones($validated[$campo], $campo, $opciones);
+                $validated[$bloque === 'origen' ? 'ciudad_origen' : 'ciudad_destino'] = array_values(array_unique(array_column($seleccion, 'ciudad')));
+            }
 
             $request = request()->merge($validated);
             $response = app(ReportesController::class)->generar($request);
