@@ -119,12 +119,13 @@ class ReportesController extends Controller
             default => '',
         };
         if ($alias !== '') {
-            $prefijo = $request->input('fecha_inicio_'.$alias);
-            $prefijoFinal = $request->input('fecha_final_'.$alias);
-            $request->merge([
-                'fecha_inicio' => $prefijo !== null && $prefijo !== '' ? $prefijo : $request->input('fecha_inicio'),
-                'fecha_final' => $prefijoFinal !== null && $prefijoFinal !== '' ? $prefijoFinal : $request->input('fecha_final'),
-            ]);
+            foreach (['fecha_inicio', 'fecha_final'] as $campo) {
+                $valor = $request->input($campo);
+                $valorAlias = $request->input($campo.'_'.$alias);
+                if (($valor === null || $valor === '') && $valorAlias !== null && $valorAlias !== '') {
+                    $request->merge([$campo => $valorAlias]);
+                }
+            }
         }
         $validated = $request->validate([
             'tipo_reporte' => 'required|string',
@@ -180,6 +181,12 @@ class ReportesController extends Controller
         $validated['ciudad_origen'] = $this->normalizarLista($validated['ciudad_origen'] ?? []);
         $validated['ciudad_destino'] = $this->normalizarLista($validated['ciudad_destino'] ?? []);
         $direccionCiudad = $this->reportService->direccionCiudad($tipo);
+        if (in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true)) {
+            $direccionIgnorada = $direccionCiudad === 'origen' ? 'destino' : 'origen';
+            $validated['ubicaciones_'.$direccionIgnorada] = [];
+            $validated['ciudad_'.$direccionIgnorada] = [];
+            $validated['agencias_'.$direccionIgnorada] = [];
+        }
         if ($direccionCiudad !== null && $esSeleccionCombinada) {
             $campoObligatorio = 'ubicaciones_'.$direccionCiudad;
             if (empty($validated[$campoObligatorio])) {

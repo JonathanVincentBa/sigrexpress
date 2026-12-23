@@ -9,6 +9,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class GuideReportService
@@ -175,10 +176,10 @@ class GuideReportService
         $usuarioId = $filtros['id_users'] ?? null;
         $usaUbicaciones = $this->direccionCiudad($tipo) !== null && array_key_exists('ubicaciones_resueltas_origen', $filtros);
         $criterioCierre = $filtros['criterio'] ?? 'canceladas';
+        $esManifiesto = in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true);
 
         // Base Query segura con relación a sucursal y ciudad de origen
         $query = DB::table('cabecera as c')
-            ->join('formas_pago as f', 'c.id_forma_pago', '=', 'f.id_formas_pago')
             ->leftJoin('sucursal as s', 'c.id_sucursal', '=', 's.id_sucursal')
             ->leftJoin('ciudad as cs', 's.id_ciudad', '=', 'cs.id_ciudad')
             ->leftJoin('sucursal as sd', 'c.id_sucursal_destino', '=', 'sd.id_sucursal')
@@ -188,6 +189,11 @@ class GuideReportService
                     ->whereNull('d.deleted_at');
             })
             ->leftJoin('users as u', 'c.id_users', '=', 'u.id');
+        if ($esManifiesto) {
+            $query->leftJoin('formas_pago as f', 'c.id_forma_pago', '=', 'f.id_formas_pago');
+        } else {
+            $query->join('formas_pago as f', 'c.id_forma_pago', '=', 'f.id_formas_pago');
+        }
 
         if ($tipo === 'cierres_diarios') {
             $fechaCierre = match ($criterioCierre) {
@@ -219,39 +225,41 @@ class GuideReportService
             $q->whereIn('c.ciudad_origen', $origenes);
         };
 
-        if (in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true) && ! array_key_exists('ubicaciones_resueltas_origen', $filtros)) {
+        if ($esManifiesto && ! array_key_exists('ubicaciones_resueltas_origen', $filtros)) {
             $idsAgencias = array_merge($filtros['agencias_origen'] ?? [], $filtros['agencias_destino'] ?? []);
             $agenciasPorCiudad = DB::table('sucursal as s')
                 ->join('ciudad as ciudad', 'ciudad.id_ciudad', '=', 's.id_ciudad')
                 ->whereIn('s.id_sucursal', $idsAgencias)
-                ->get(['s.id_sucursal', 'ciudad.descripcion'])
+                ->get(['s.id_sucursal', 's.nombre', 'ciudad.descripcion'])
                 ->groupBy('descripcion');
 
-            $filtrarCiudades = function ($query, array $ciudades, array $agencias, string $columnaCiudad, string $columnaSucursal) use ($agenciasPorCiudad): void {
+            $filtrarCiudades = function ($query, array $ciudades, array $agencias, string $direccion) use ($agenciasPorCiudad): void {
                 if ($ciudades === []) {
                     return;
                 }
 
-                $query->where(function ($query) use ($ciudades, $agencias, $columnaCiudad, $columnaSucursal, $agenciasPorCiudad): void {
+                $query->where(function ($query) use ($ciudades, $agencias, $direccion, $agenciasPorCiudad): void {
                     $ciudadesSinRestriccion = [];
                     foreach ($ciudades as $ciudad) {
-                        $ids = $agenciasPorCiudad->get($ciudad, collect())
-                            ->pluck('id_sucursal')
-                            ->intersect($agencias)
+                        $opciones = $agenciasPorCiudad->get($ciudad, collect())
+                            ->filter(fn (object $agencia): bool => in_array($agencia->id_sucursal, $agencias))
+                            ->map(fn (object $agencia): array => [
+                                'ciudad' => $ciudad,
+                                'sucursal_id' => $agencia->id_sucursal,
+                                'agencia' => $agencia->nombre,
+                                'etiqueta' => $ciudad.' - '.$agencia->nombre,
+                            ])
                             ->values()
                             ->all();
-                        if ($ids === []) {
+                        if ($opciones === []) {
                             $ciudadesSinRestriccion[] = $ciudad;
 
                             continue;
                         }
-                        $query->orWhere(function ($query) use ($ciudad, $ids, $columnaCiudad, $columnaSucursal): void {
-                            $query->where($columnaCiudad, $ciudad);
-                            $query->whereIn($columnaSucursal, $ids);
-                        });
+                        $this->filtrarUbicaciones($query, $opciones, $direccion, true, true);
                     }
                     if ($ciudadesSinRestriccion !== []) {
-                        $query->orWhereIn($columnaCiudad, $ciudadesSinRestriccion);
+                        $query->orWhereIn('c.ciudad_'.$direccion, $ciudadesSinRestriccion);
                     }
                 });
             };
@@ -268,14 +276,10 @@ class GuideReportService
         if ($usaUbicaciones) {
             foreach (['origen', 'destino'] as $direccion) {
                 $ubicaciones = $filtros['ubicaciones_resueltas_'.$direccion] ?? [];
-                if ($this->esMensual($tipo)) {
+                if ($this->esMensual($tipo) || ($esManifiesto && $direccion !== $this->direccionCiudad($tipo))) {
                     continue;
                 }
-                if ($tipo === 'manifiesto_destino' && $direccion === 'destino') {
-                    $this->filtrarDestinoManifiesto($query, $ubicaciones);
-                } else {
-                    $this->filtrarUbicaciones($query, $ubicaciones, $direccion);
-                }
+                $this->filtrarUbicaciones($query, $ubicaciones, $direccion, $esManifiesto);
             }
         }
 
@@ -328,12 +332,13 @@ class GuideReportService
                 if ($usaUbicaciones) {
                     break;
                 }
-                if (($filtros['origen_legacy'] ?? false) && empty($filtros['agencias_origen'])) {
+                if ($tipo === 'manifiesto_destino') {
+                    $filtrarCiudades($query, (array) $ciudadesDestino, $filtros['agencias_destino'] ?? [], 'destino');
+                } elseif (($filtros['origen_legacy'] ?? false) && empty($filtros['agencias_origen'])) {
                     $applySucursalFilter($query);
                 } else {
-                    $filtrarCiudades($query, $origenes, $filtros['agencias_origen'] ?? [], 'c.ciudad_origen', 'c.id_sucursal');
+                    $filtrarCiudades($query, $origenes, $filtros['agencias_origen'] ?? [], 'origen');
                 }
-                $filtrarCiudades($query, (array) $ciudadesDestino, $filtros['agencias_destino'] ?? [], 'c.ciudad_destino', 'c.id_sucursal_destino');
                 break;
 
             case 'cobro_pendiente':
@@ -395,10 +400,12 @@ class GuideReportService
             'c.fecha_cancelacion',
             'c.updated_at',
             'c.ciudad_origen',
+            'c.id_sucursal as sucursal_origen_id',
             's.nombre as agencia_origen',
             'cs.descripcion as ciudad_agencia',
             DB::raw("COALESCE(NULLIF(s.nombre, ''), c.ciudad_origen) as origen_reporte"),
             'c.ciudad_destino',
+            'c.id_sucursal_destino as sucursal_destino_id',
             'sd.nombre as agencia_destino',
             'csd.descripcion as ciudad_agencia_destino',
             'c.nom_remitente',
@@ -418,9 +425,11 @@ class GuideReportService
                 'c.fecha_cancelacion',
                 'c.updated_at',
                 'c.ciudad_origen',
+                'c.id_sucursal',
                 's.nombre',
                 'cs.descripcion',
                 'c.ciudad_destino',
+                'c.id_sucursal_destino',
                 'sd.nombre',
                 'csd.descripcion',
                 'c.nom_remitente',
@@ -435,17 +444,21 @@ class GuideReportService
             ->orderBy($tipo === 'cierres_diarios' && $criterioCierre === 'actualizado' ? 'c.updated_at' : ($tipo === 'cierres_diarios' && $criterioCierre !== 'emitidas' ? 'c.fecha_cancelacion' : 'c.fecha_emision'), 'asc')
             ->orderBy('c.id_cabecera', 'asc')
             ->get()
-            ->each(function (object $guia) use ($tipo, $usaUbicaciones): void {
+            ->each(function (object $guia) use ($tipo, $usaUbicaciones, $filtros): void {
                 if ($usaUbicaciones || in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true)) {
                     $guia->origen_completo = $this->formatearUbicacionManifiesto(
                         $guia->ciudad_origen,
                         $guia->agencia_origen,
                         $guia->ciudad_agencia,
+                        $filtros['ubicaciones_resueltas_origen'] ?? [],
+                        $guia->sucursal_origen_id,
                     );
                     $guia->destino_completo = $this->formatearUbicacionManifiesto(
                         $guia->ciudad_destino,
                         $guia->agencia_destino,
                         $guia->ciudad_agencia_destino,
+                        $filtros['ubicaciones_resueltas_destino'] ?? [],
+                        $guia->sucursal_destino_id,
                     );
 
                     return;
@@ -494,93 +507,135 @@ class GuideReportService
     /**
      * @param  list<array{ciudad: string, sucursal_id: int|null, agencia: string|null, etiqueta: string}>  $ubicaciones
      */
-    private function filtrarDestinoManifiesto(Builder $query, array $ubicaciones): void
+    private function filtrarUbicaciones(Builder $query, array $ubicaciones, string $direccion, bool $manifiesto = false, bool $alternativa = false): void
     {
         if ($ubicaciones === []) {
             return;
         }
 
-        $columna = 'UPPER(TRIM(c.ciudad_destino))';
-        if (in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
-            $columna .= ' COLLATE utf8mb4_unicode_ci';
-        }
-
-        $query->where(function (Builder $query) use ($ubicaciones, $columna): void {
+        $aplicar = function (Builder $query) use ($ubicaciones, $direccion, $manifiesto): void {
             foreach ($ubicaciones as $ubicacion) {
                 if (empty($ubicacion['sucursal_id'])) {
-                    $query->orWhere(function (Builder $query) use ($ubicacion): void {
-                        $query->where('c.ciudad_destino', $ubicacion['ciudad'])
-                            ->where(function (Builder $query): void {
+                    $query->orWhere(function (Builder $query) use ($ubicacion, $direccion): void {
+                        $query->where('c.ciudad_'.$direccion, $ubicacion['ciudad']);
+                        if ($direccion === 'destino') {
+                            $query->where(function (Builder $query): void {
                                 $query->whereNull('c.id_sucursal_destino')->orWhere('c.id_sucursal_destino', 0);
                             });
+                        }
                     });
 
                     continue;
                 }
 
-                $agencia = trim((string) $ubicacion['agencia']);
-                if ($agencia === '') {
-                    throw ValidationException::withMessages(['ubicaciones_destino' => 'La agencia seleccionada no tiene nombre.']);
+                $columnaSucursal = $direccion === 'origen' ? 'c.id_sucursal' : 'c.id_sucursal_destino';
+                if (! $manifiesto) {
+                    $query->orWhere(function (Builder $query) use ($ubicacion, $direccion, $columnaSucursal): void {
+                        $query->where('c.ciudad_'.$direccion, $ubicacion['ciudad'])
+                            ->where($columnaSucursal, $ubicacion['sucursal_id']);
+                    });
+
+                    continue;
                 }
 
-                $query->orWhere(function (Builder $query) use ($ubicacion, $columna, $agencia): void {
-                    $query->where(function (Builder $query) use ($ubicacion, $columna, $agencia): void {
-                        $query->where('c.id_sucursal_destino', $ubicacion['sucursal_id'])
-                            ->orWhere(function (Builder $query) use ($columna, $agencia): void {
-                                $query->where(function (Builder $query): void {
-                                    $query->whereNull('c.id_sucursal_destino')->orWhere('c.id_sucursal_destino', 0);
-                                })->whereRaw($columna.' LIKE UPPER(?)', ['%'.$agencia.'%']);
+                $query->orWhere(function (Builder $query) use ($ubicacion, $direccion, $columnaSucursal): void {
+                    $query->where($columnaSucursal, $ubicacion['sucursal_id'])
+                        ->orWhere(function (Builder $query) use ($ubicacion, $direccion, $columnaSucursal): void {
+                            $query->where(function (Builder $query) use ($columnaSucursal): void {
+                                $query->whereNull($columnaSucursal)->orWhere($columnaSucursal, 0);
                             });
-                    });
+                            $columna = $this->columnaUbicacion($query, $direccion);
+                            $textos = $this->textosUbicacion($ubicacion);
+                            $query->whereIn(DB::raw($columna), $textos);
+                        });
                 });
             }
-        });
+        };
+
+        if ($alternativa) {
+            $query->orWhere($aplicar);
+        } else {
+            $query->where($aplicar);
+        }
+    }
+
+    /**
+     * @param  array{ciudad: string, sucursal_id: int|null, agencia: string|null, etiqueta: string}  $ubicacion
+     * @return list<string>
+     */
+    private function textosUbicacion(array $ubicacion): array
+    {
+        $ciudad = trim((string) $ubicacion['ciudad']);
+        $agencia = trim((string) $ubicacion['agencia']);
+        if ($agencia === '') {
+            return [$this->normalizarTextoUbicacion($ciudad)];
+        }
+
+        $textos = [$agencia, $ciudad.' - '.$agencia, $agencia.' - '.$ciudad];
+        $sinPrefijo = preg_replace('/^(AGENCIA|BODEGA)\s+/iu', '', $agencia) ?? $agencia;
+        if ($this->normalizarTextoUbicacion($sinPrefijo) === $this->normalizarTextoUbicacion($ciudad)
+            && preg_match('/^AGENCIA\s+/iu', $agencia) === 1) {
+            $textos[] = $ciudad;
+        }
+        if (preg_match('/^AGENCIA\s+/iu', $agencia) === 1
+            && preg_match('/^'.preg_quote($ciudad, '/').'\s+\d+$/iu', $sinPrefijo) === 1) {
+            $textos[] = $sinPrefijo;
+        }
+        foreach (LegacyBranchCityAliases::ALIASES as $alias => $catalogo) {
+            if ($catalogo['branch'] !== null && $this->normalizarTextoUbicacion($catalogo['branch']) === $this->normalizarTextoUbicacion($agencia)
+                && $this->normalizarTextoUbicacion($catalogo['city']) === $this->normalizarTextoUbicacion($ciudad)) {
+                $textos[] = $alias;
+                $textos[] = $ciudad.' - '.$alias;
+                $textos[] = $alias.' - '.$ciudad;
+            }
+        }
+
+        return array_values(array_unique(array_map($this->normalizarTextoUbicacion(...), $textos)));
+    }
+
+    private function columnaUbicacion(Builder $query, string $direccion): string
+    {
+        $columna = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(UPPER(TRIM(c.ciudad_{$direccion})), '  ', ' '), '  ', ' '), '  ', ' '), ' -', '-'), '- ', '-'), ' - ', '-')";
+        if (in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            $columna .= ' COLLATE utf8mb4_unicode_ci';
+        }
+
+        return $columna;
+    }
+
+    private function normalizarTextoUbicacion(string $texto): string
+    {
+        return Str::of($texto)->trim()->upper()->replaceMatches('/\s+/', ' ')->replaceMatches('/\s*-\s*/', '-')->toString();
     }
 
     /**
      * @param  list<array{ciudad: string, sucursal_id: int|null, agencia: string|null, etiqueta: string}>  $ubicaciones
      */
-    private function filtrarUbicaciones(Builder $query, array $ubicaciones, string $direccion): void
-    {
-        if ($ubicaciones === []) {
-            return;
-        }
-
-        $query->where(function ($query) use ($ubicaciones, $direccion): void {
-            $sinSucursal = [];
-            $conSucursal = [];
-            foreach ($ubicaciones as $ubicacion) {
-                if (empty($ubicacion['sucursal_id'])) {
-                    $sinSucursal[] = $ubicacion['ciudad'];
-                } else {
-                    $conSucursal[$ubicacion['ciudad']][] = $ubicacion['sucursal_id'];
-                }
-            }
-            if ($sinSucursal !== []) {
-                $query->orWhere(function ($query) use ($sinSucursal, $direccion): void {
-                    $query->whereIn('c.ciudad_'.$direccion, $sinSucursal);
-                    if ($direccion === 'destino') {
-                        $query->where(function ($query): void {
-                            $query->whereNull('c.id_sucursal_destino')->orWhere('c.id_sucursal_destino', 0);
-                        });
-                    }
-                });
-            }
-            foreach ($conSucursal as $ciudad => $sucursales) {
-                $query->orWhere(function ($query) use ($ciudad, $sucursales, $direccion): void {
-                    $columnaSucursal = $direccion === 'origen' ? 'c.id_sucursal' : 'c.id_sucursal_destino';
-                    $query->where('c.ciudad_'.$direccion, $ciudad)->whereIn($columnaSucursal, $sucursales);
-                });
-            }
-        });
-    }
-
-    private function formatearUbicacionManifiesto(?string $ciudad, ?string $agencia, ?string $ciudadAgencia): string
+    private function formatearUbicacionManifiesto(?string $ciudad, ?string $agencia, ?string $ciudadAgencia, array $ubicaciones = [], int|string|null $sucursalId = null): string
     {
         $ciudad = trim((string) $ciudad);
         $ciudadAgencia = trim((string) $ciudadAgencia);
+        $agencia = $agencia !== null ? trim($agencia) : null;
         if ($ciudad !== '' && $ciudadAgencia !== '' && mb_strtolower($ciudad) !== mb_strtolower($ciudadAgencia)) {
-            $agencia = null;
+            $alias = LegacyBranchCityAliases::ALIASES[mb_strtoupper($ciudad)] ?? null;
+            $seleccionada = $sucursalId !== null && collect($ubicaciones)->contains(fn (array $ubicacion): bool => (string) $ubicacion['sucursal_id'] === (string) $sucursalId);
+            if ($seleccionada || ($alias !== null && $alias['branch'] !== null && $agencia !== null && $agencia !== ''
+                && $this->normalizarTextoUbicacion($alias['branch']) === $this->normalizarTextoUbicacion($agencia)
+                && $this->normalizarTextoUbicacion($alias['city']) === $this->normalizarTextoUbicacion($ciudadAgencia))) {
+                $ciudad = $ciudadAgencia;
+            } else {
+                $agencia = null;
+            }
+        }
+        if (($agencia === null || $agencia === '') && $ciudad !== '') {
+            $texto = Str::ascii($this->normalizarTextoUbicacion($ciudad));
+            $coincidencias = collect($ubicaciones)->filter(fn (array $ubicacion): bool => ! empty($ubicacion['sucursal_id'])
+                && in_array($texto, array_map(fn (string $valor): string => Str::ascii($valor), $this->textosUbicacion($ubicacion)), true));
+            if ($coincidencias->count() === 1) {
+                $ubicacion = $coincidencias->first();
+                $ciudad = $ubicacion['ciudad'];
+                $agencia = $ubicacion['agencia'];
+            }
         }
 
         return Cabecera::formatearOrigen($ciudad !== '' ? $ciudad : $ciudadAgencia, $agencia);
