@@ -785,7 +785,7 @@
                     <div class="rm-field">
                         <label for="fecha_inicio">Fecha inicial *</label>
                         <input wire:model.live="fecha_inicio" id="fecha_inicio" type="date"
-                            max="{{ date('Y-m-d') }}" class="control">
+                            class="control">
                         @error('fecha_inicio')
                             <span class="rm-field-error">{{ $message }}</span>
                         @enderror
@@ -794,7 +794,7 @@
                     <div class="rm-field">
                         <label for="fecha_final">Fecha final *</label>
                         <input wire:model.live="fecha_final" id="fecha_final" type="date" min="{{ $fecha_inicio }}"
-                            max="{{ date('Y-m-d') }}" class="control">
+                            class="control">
                         @error('fecha_final')
                             <span class="rm-field-error">{{ $message }}</span>
                         @enderror

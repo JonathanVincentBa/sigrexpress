@@ -97,6 +97,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasAnyRole(['Super Admin', 'Administrador']);
     }
 
+    public function isSecretary(): bool
+    {
+        return $this->hasAnyRole(['Secretaria', 'secretaria', 'SECRETARIA']) && ! $this->isAdministrator();
+    }
+
     public function canManageGuidesAcrossBranches(): bool
     {
         return $this->isAdministrator() || $this->hasAnyRole(['Secretaria', 'secretaria', 'SECRETARIA']);

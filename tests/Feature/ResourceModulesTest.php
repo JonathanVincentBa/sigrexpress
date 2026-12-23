@@ -608,11 +608,12 @@ it('shows combined manifest options and keeps the selected values reactive', fun
     Livewire::test(ReportesManager::class)
         ->set('tipo_reporte', 'manifiesto_origen')
         ->assertSee($city->descripcion.' - '.$branch->nombre)
-        ->assertSee('wire:model.live="ubicaciones_origen"', false)
-        ->assertDontSee('wire:model.live="ubicaciones_destino"', false)
+        ->assertSee('propName:', false)
+        ->assertSee('ubicaciones_origen', false)
+        ->assertDontSee('ubicaciones_destino', false)
         ->assertDontSee('wire:model.live="agencias_origen"', false)
-        ->assertSee('value="'.$emptyCity->id_ciudad.':0"', false)
-        ->assertDontSee('value="'.$city->id_ciudad.':0"', false)
+        ->assertSee($emptyCity->id_ciudad.':0', false)
+        ->assertDontSee($city->id_ciudad.':0', false)
         ->set('ubicaciones_origen', [$city->id_ciudad.':'.$branch->id_sucursal, $emptyCity->id_ciudad.':0'])
         ->set('ubicaciones_origen', [$emptyCity->id_ciudad.':0'])
         ->assertSet('ubicaciones_origen', [$emptyCity->id_ciudad.':0'])
@@ -1103,6 +1104,32 @@ it('filters monthly reports by city only and keeps the legacy Excel names', func
         ->and($service->definition('mensual_envio', 'excel')[1])->toBe('Mensual-Por-Envio.xlsx')
         ->and($service->definition('mensual_ciudad', 'excel')[1])->toBe('Mensual-Por-Envio.xlsx')
         ->and($service->definition('cobro_pendiente', 'excel')[1])->toBe('Por-Pagar.xlsx');
+});
+
+it('keeps an arbitrary report date range through Livewire and numbered legacy fields', function () {
+    $user = User::factory()->create();
+    $user->givePermissionTo(Permission::findOrCreate('reportes.ver', 'web'));
+    $this->actingAs($user);
+
+    Livewire::test(ReportesManager::class)
+        ->set('fecha_final', '2026-12-21')
+        ->set('fecha_inicio', '2026-12-01')
+        ->set('tipo_reporte', 'anuladas')
+        ->assertSet('fecha_inicio', '2026-12-01')
+        ->assertSet('fecha_final', '2026-12-21')
+        ->call('generar', 'pdf')
+        ->assertHasNoErrors()
+        ->assertFileDownloaded();
+
+    $pdf = app('dompdf.wrapper');
+    Pdf::expects('loadView')
+        ->with('reportes.mensual.pdf.anuladas', Mockery::on(fn (array $data): bool => $data['filtros']['fecha_inicio'] === '2026-12-01' && $data['filtros']['fecha_final'] === '2026-12-21'))
+        ->andReturnUsing(fn ($view, $data) => $pdf->loadView($view, $data));
+    $this->post(route('reports.generar'), [
+        'tipo_reporte' => 'anuladas', 'formato' => 'pdf',
+        'fecha_inicio' => '2026-12-22', 'fecha_final' => '2026-12-22',
+        'fecha_inicio_4' => '2026-12-01', 'fecha_final_4' => '2026-12-21',
+    ])->assertOk();
 });
 
 it('includes unrestricted origin cities alongside selected origin agencies', function () {

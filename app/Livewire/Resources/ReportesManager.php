@@ -70,8 +70,8 @@ class ReportesManager extends Component
 
     public function mount(): void
     {
-        $this->fecha_inicio = now()->startOfMonth()->toDateString();
-        $this->fecha_final = now()->toDateString();
+        $this->fecha_inicio = $this->fecha_inicio !== '' ? $this->fecha_inicio : now()->startOfMonth()->toDateString();
+        $this->fecha_final = $this->fecha_final !== '' ? $this->fecha_final : now()->toDateString();
 
         $this->resolverRestriccionSecretaria();
     }
@@ -152,13 +152,6 @@ class ReportesManager extends Component
                     $this->{$campo} = [(string) $clave];
                 }
             }
-        }
-    }
-
-    public function updatedFechaInicio(): void
-    {
-        if ($this->fecha_inicio !== '' && $this->fecha_final !== '' && $this->fecha_final < $this->fecha_inicio) {
-            $this->fecha_final = $this->fecha_inicio;
         }
     }
 
@@ -279,7 +272,7 @@ class ReportesManager extends Component
                 $validated[$bloque === 'origen' ? 'ciudad_origen' : 'ciudad_destino'] = array_values(array_unique(array_column($seleccion, 'ciudad')));
             }
 
-            $request = request()->merge($validated);
+            $request = request()->duplicate($validated);
             $response = app(ReportesController::class)->generar($request);
 
             $ext = $formato === 'excel' ? 'xlsx' : 'pdf';

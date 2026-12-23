@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -69,6 +70,9 @@ class CabeceraManager extends Component
 
     public function updatedFormData(mixed $value, string $key): void
     {
+        if ($this->isEditing && $this->currentUser()?->isSecretary() && ! in_array($key, ['ciudad_destino', 'id_sucursal_destino'], true)) {
+            return;
+        }
         if ($key === 'id_sucursal' && ! $this->originIsRestricted()) {
             $this->formData['ciudad_origen'] = $this->branchCity($value);
         }
@@ -161,11 +165,13 @@ class CabeceraManager extends Component
 
     public function addDetail(): void
     {
+        abort_if($this->isEditing && $this->currentUser()?->isSecretary(), 403);
         $this->detalles[] = $this->emptyDetail();
     }
 
     public function prepareRemoveDetail(int $index): void
     {
+        abort_if($this->isEditing && $this->currentUser()?->isSecretary(), 403);
         if (array_key_exists($index, $this->detalles)) {
             $this->detailDeleteIndex = $index;
             $this->showDetailDeleteModal = true;
@@ -174,6 +180,7 @@ class CabeceraManager extends Component
 
     public function confirmRemoveDetail(): void
     {
+        abort_if($this->isEditing && $this->currentUser()?->isSecretary(), 403);
         if ($this->detailDeleteIndex === null || ! array_key_exists($this->detailDeleteIndex, $this->detalles)) {
             $this->alertError('No se pudo quitar la línea', 'Selecciona un detalle válido e inténtalo nuevamente.');
 
@@ -258,8 +265,14 @@ class CabeceraManager extends Component
     {
         $currentUser = $this->currentUser();
         abort_if($currentUser?->isDigitador() && ($this->isEditing || $this->selectedId !== null), 403);
+        abort_if($this->isViewing, 403);
         $currentUserId = Auth::id();
         $guide = $this->isEditing ? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId) : null;
+        if ($guide && $currentUser?->isSecretary()) {
+            $this->saveSecretaryChanges($guide);
+
+            return;
+        }
 
         $destinationCity = trim((string) ($this->formData['ciudad_destino'] ?? ''));
         $this->formData = $this->normalizeTextValues($this->formData);
@@ -434,6 +447,58 @@ class CabeceraManager extends Component
             $guide->detalles()->forGuideManagement($currentUser)->whereNotIn('id_detalle', $retainedDetailIds)->delete();
         });
 
+        $this->showModal = false;
+        $this->alertSuccess();
+    }
+
+    private function saveSecretaryChanges(Cabecera $guide): void
+    {
+        $destination = trim((string) ($this->formData['ciudad_destino'] ?? ''));
+        $branch = $this->formData['id_sucursal_destino'] ?? null;
+        $branch = $branch === '' ? null : $branch;
+        $lines = $this->detalles;
+        $originalDetails = $guide->detalles()->forGuideManagement($this->currentUser())->get()->keyBy('id_detalle');
+        $ids = [];
+        foreach ($lines as $line) {
+            $id = (int) ($line['id_detalle'] ?? 0);
+            if (! $originalDetails->has($id) || in_array($id, $ids, true)) {
+                abort(403, 'No puedes agregar ni quitar líneas de la guía.');
+            }
+            $ids[] = $id;
+            $original = $originalDetails->get($id);
+            if ((string) ($line['descripcion'] ?? '') !== (string) $original->descripcion) {
+                abort(403, 'No puedes modificar la descripción de las líneas.');
+            }
+        }
+        if (count($ids) !== $originalDetails->count()) {
+            abort(403, 'No puedes quitar líneas de la guía.');
+        }
+        $data = validator(['ciudad_destino' => $destination, 'id_sucursal_destino' => $branch, 'detalles' => $lines], [
+            'ciudad_destino' => ['required', 'string', 'max:50'],
+            'id_sucursal_destino' => ['nullable', 'integer', 'exists:sucursal,id_sucursal'],
+            'detalles' => ['array'],
+            'detalles.*.id_detalle' => ['required', 'integer'],
+            'detalles.*.cantidad' => ['required', 'integer', 'min:1'],
+            'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
+        ])->validate();
+        if ($branch !== null && mb_strtoupper($this->branchCity($branch)) !== mb_strtoupper($destination)) {
+            throw ValidationException::withMessages(['formData.id_sucursal_destino' => 'La agencia debe pertenecer a la ciudad de destino seleccionada.']);
+        }
+        DB::transaction(function () use ($guide, $data, $originalDetails): void {
+            $guide->update(['ciudad_destino' => $data['ciudad_destino'], 'id_sucursal_destino' => $data['id_sucursal_destino']]);
+            $flete = 0.0;
+            foreach ($data['detalles'] as $line) {
+                $original = $originalDetails->get((int) $line['id_detalle']);
+                $unit = round((float) $line['v_unitario'], 2);
+                $total = round((int) $line['cantidad'] * $unit, 2);
+                $original->update(['cantidad' => (int) $line['cantidad'], 'v_unitario' => $unit, 'v_parcial' => $total]);
+                $flete += $total;
+            }
+            $guide->update([
+                'flete' => round($flete, 2),
+                'valor_guia' => round($flete + (float) ($guide->recargo ?? 0) + (float) ($guide->prima ?? 0), 2),
+            ]);
+        });
         $this->showModal = false;
         $this->alertSuccess();
     }

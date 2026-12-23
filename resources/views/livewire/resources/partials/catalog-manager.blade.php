@@ -67,7 +67,6 @@
                                     @if ($catalogCanManage)
                                     <button wire:click="view({{ $record->getKey() }})" class="text-button" type="button">Ver</button>
                                     <button wire:click="edit({{ $record->getKey() }})" class="text-button" type="button">Editar</button>
-                                    <button wire:click="prepareDelete({{ $record->getKey() }})" class="text-button danger" type="button">Eliminar</button>
                                     @endif
                                 </div>
                             </td>
@@ -146,24 +145,4 @@
         </div>
     @endif
 
-    @if ($showDeleteModal)
-        <div class="resource-modal-backdrop" role="presentation">
-            <section class="resource-modal" role="alertdialog" aria-modal="true" aria-labelledby="catalog-delete-title" style="max-width: 480px;">
-                <header class="resource-modal-header">
-                    <div>
-                        <p class="eyebrow">Confirmar acción</p>
-                        <h2 id="catalog-delete-title">Eliminar registro</h2>
-                    </div>
-                    <button wire:click="$set('showDeleteModal', false)" class="close-btn" type="button" aria-label="Cerrar">×</button>
-                </header>
-                <div class="resource-modal-body">
-                    <p>¿Deseas eliminar <strong>{{ $deleteLabel }}</strong>? Esta acción no se puede deshacer.</p>
-                </div>
-                <footer class="resource-modal-footer">
-                    <button wire:click="$set('showDeleteModal', false)" type="button" class="button secondary">Cancelar</button>
-                    <button wire:click="confirmDelete" type="button" class="button danger">Eliminar</button>
-                </footer>
-            </section>
-        </div>
-    @endif
 </div>

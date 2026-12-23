@@ -44,7 +44,6 @@
                                     <button wire:click="view({{ $guide->id_cabecera }})" class="text-button" type="button">Ver</button>
                                     @unless (auth()->user()?->isDigitador())
                                     <button wire:click="edit({{ $guide->id_cabecera }})" class="text-button" type="button">Editar</button>
-                                    <button wire:click="prepareDelete({{ $guide->id_cabecera }})" class="text-button danger" type="button">Eliminar</button>
                                     @endunless
                                 </div>
                             </td>
@@ -66,6 +65,8 @@
 
     @if ($showModal)
         @php
+            $secretaryLocked = $isEditing && auth()->user()?->isSecretary();
+            $locked = $isViewing || $secretaryLocked;
             $itemsAmount = round(collect($detalles)->sum(fn ($detail) => round((int) ($detail['cantidad'] ?? 0) * round((float) ($detail['v_unitario'] ?? 0), 2), 2)), 2);
             $guideAmount = round($itemsAmount + (float) ($formData['recargo'] ?? 0) + (float) ($formData['prima'] ?? 0), 2);
         @endphp
@@ -92,18 +93,18 @@
                             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
                                 <div class="field">
                                     <label for="guide-number">N.º de guía *</label>
-                                    <input wire:model="formData.num_guia" id="guide-number" type="number" class="control" min="1" placeholder="Ingrese el número de guía" @disabled($isViewing)>
+                                    <input wire:model="formData.num_guia" id="guide-number" type="number" class="control" min="1" placeholder="Ingrese el número de guía" @disabled($locked)>
                                     @error('formData.num_guia') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
                                     <label for="guide-transport-number">N.º guía de transporte</label>
-                                    <input wire:model="formData.num_guia_trans" id="guide-transport-number" type="number" class="control" min="0" placeholder="Ingrese el número de transporte (opcional)" @disabled($isViewing)>
+                                    <input wire:model="formData.num_guia_trans" id="guide-transport-number" type="number" class="control" min="0" placeholder="Ingrese el número de transporte (opcional)" @disabled($locked)>
                                     <small class="muted">Campo opcional; ingresa solo el número si corresponde.</small>
                                     @error('formData.num_guia_trans') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
                                     <label for="guide-date">Fecha de emisión *</label>
-                                    <input wire:model="formData.fecha_emision" id="guide-date" type="datetime-local" class="control" @disabled($isViewing)>
+                                    <input wire:model="formData.fecha_emision" id="guide-date" type="datetime-local" class="control" @disabled($locked)>
                                     @error('formData.fecha_emision') <span class="field-error">{{ $message }}</span> @enderror
                                 </div>
                                 <div class="field">
@@ -111,7 +112,7 @@
                                     @if (auth()->user()?->isBranchRestricted() || (auth()->user()?->hasRole('Secretaria') && ! auth()->user()?->isAdministrator()))
                                         <input type="text" class="control" value="{{ $sucursales->firstWhere('id_sucursal', $formData['id_sucursal'] ?? null)?->nombre ?? auth()->user()->sucursal?->nombre ?? 'Sucursal asignada' }}" disabled readonly style="background: #f8fafc;">
                                     @else
-                                        <x-searchable-select wire:model.live="formData.id_sucursal" id="guide-branch" class="control" :disabled="$isViewing">
+                                        <x-searchable-select wire:model.live="formData.id_sucursal" id="guide-branch" class="control" :disabled="$locked">
                                             <option value="">Selecciona una sucursal</option>
                                             @foreach ($sucursales as $sucursal)
                                                 <option value="{{ $sucursal->id_sucursal }}">{{ $sucursal->nombre }} · {{ $sucursal->ciudad?->descripcion ?? 'Ciudad no disponible' }}{{ $sucursal->estado === '1' ? '' : ' · Inactiva' }}</option>
@@ -122,7 +123,7 @@
                                 </div>
                                 <div class="field">
                                     <label for="guide-reason">Motivo de traslado *</label>
-                                    <x-searchable-select wire:model="formData.id_motivo_traslado" id="guide-reason" class="control" :disabled="$isViewing">
+                                    <x-searchable-select wire:model="formData.id_motivo_traslado" id="guide-reason" class="control" :disabled="$locked">
                                         <option value="">Selecciona un motivo</option>
                                         @foreach ($motivos as $motivo)
                                             <option value="{{ $motivo->id_motivo_traslado }}">{{ $motivo->descripcion }}{{ $motivo->estado === '1' ? '' : ' · Inactivo' }}</option>
@@ -132,7 +133,7 @@
                                 </div>
                                 <div class="field">
                                     <label for="guide-payment">Forma de pago *</label>
-                                    <x-searchable-select wire:model.live="formData.id_forma_pago" id="guide-payment" class="control" :disabled="$isViewing">
+                                    <x-searchable-select wire:model.live="formData.id_forma_pago" id="guide-payment" class="control" :disabled="$locked">
                                         <option value="">Selecciona una forma de pago</option>
                                         @foreach ($formasPago as $formaPago)
                                             <option value="{{ $formaPago->id_formas_pago }}">{{ $formaPago->descripcion }}{{ $formaPago->estado === '1' ? '' : ' · Inactiva' }}</option>
@@ -174,7 +175,7 @@
                                 @if ($requiresBankDetails)
                                     <div class="field">
                                         <label for="guide-bank">Banco *</label>
-                                        <x-searchable-select wire:model="formData.banco" id="guide-bank" class="control" :disabled="$isViewing">
+                                        <x-searchable-select wire:model="formData.banco" id="guide-bank" class="control" :disabled="$locked">
                                             <option value="">Selecciona un banco</option>
                                             @foreach (['Banco Pichincha', 'Banco Guayaquil', 'Produbanco', 'Banco del Pacífico', 'Banco Internacional', 'Banco Bolivariano', 'Cooperativa JEP', 'Cooperativa Jardín Azuayo', 'BanEcuador'] as $banco)
                                                 <option value="{{ mb_strtoupper($banco) }}">{{ $banco }}</option>
@@ -184,14 +185,14 @@
                                     </div>
                                     <div class="field">
                                         <label for="guide-voucher">Número de transacción / comprobante *</label>
-                                        <input wire:model="formData.numero_comprobante" id="guide-voucher" type="text" class="control" maxlength="100" placeholder="Ingresa el número de comprobante" @disabled($isViewing)>
+                                        <input wire:model="formData.numero_comprobante" id="guide-voucher" type="text" class="control" maxlength="100" placeholder="Ingresa el número de comprobante" @disabled($locked)>
                                         @error('formData.numero_comprobante') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                 @endif
                                 @if (auth()->user()?->isAdministrator())
                                     <div class="field">
                                         <label for="guide-state">Estado *</label>
-                                        <x-searchable-select wire:model="formData.estado" id="guide-state" class="control" :disabled="$isViewing">
+                                        <x-searchable-select wire:model="formData.estado" id="guide-state" class="control" :disabled="$locked">
                                             <option value="1">Activa</option>
                                             <option value="0">Anulada</option>
                                         </x-searchable-select>
@@ -221,7 +222,7 @@
                                             aria-autocomplete="list"
                                             aria-controls="guide-client-results"
                                             aria-expanded="{{ $clientResults->isNotEmpty() ? 'true' : 'false' }}"
-                                            @disabled($isViewing)
+                                            @disabled($locked)
                                         >
                                         @if ($clientResults->isNotEmpty())
                                             <div
@@ -265,22 +266,22 @@
                                 <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap: 12px;">
                                     <div class="field">
                                         <label for="guide-remitter-name">Nombre del remitente *</label>
-                                        <input wire:model="formData.nom_remitente" id="guide-remitter-name" type="text" class="control" maxlength="50" placeholder="Nombre completo o razón social" @disabled($isViewing)>
+                                        <input wire:model="formData.nom_remitente" id="guide-remitter-name" type="text" class="control" maxlength="50" placeholder="Nombre completo o razón social" @disabled($locked)>
                                         @error('formData.nom_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label for="guide-remitter-id">Identificación *</label>
-                                        <input wire:model="formData.dni_remitente" id="guide-remitter-id" type="text" class="control" maxlength="20" placeholder="Cédula, RUC o pasaporte" @disabled($isViewing)>
+                                        <input wire:model="formData.dni_remitente" id="guide-remitter-id" type="text" class="control" maxlength="20" placeholder="Cédula, RUC o pasaporte" @disabled($locked)>
                                         @error('formData.dni_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field field-wide" style="grid-column: 1 / -1;">
                                         <label for="guide-remitter-address">Dirección *</label>
-                                        <input wire:model="formData.direccion_remitente" id="guide-remitter-address" type="text" class="control" maxlength="100" placeholder="Dirección completa del remitente" @disabled($isViewing)>
+                                        <input wire:model="formData.direccion_remitente" id="guide-remitter-address" type="text" class="control" maxlength="100" placeholder="Dirección completa del remitente" @disabled($locked)>
                                         @error('formData.direccion_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label for="guide-remitter-phone">Teléfono *</label>
-                                        <input wire:model="formData.fono_remitente" id="guide-remitter-phone" type="text" class="control" maxlength="20" placeholder="Teléfono de contacto" @disabled($isViewing)>
+                                        <input wire:model="formData.fono_remitente" id="guide-remitter-phone" type="text" class="control" maxlength="20" placeholder="Teléfono de contacto" @disabled($locked)>
                                         @error('formData.fono_remitente') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                 </div>
@@ -294,22 +295,22 @@
                                 <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap: 12px;">
                                     <div class="field">
                                         <label for="guide-recipient-name">Nombre del destinatario *</label>
-                                        <input wire:model="formData.nom_destinatario" id="guide-recipient-name" type="text" class="control" maxlength="50" placeholder="Nombre completo o razón social" @disabled($isViewing)>
+                                        <input wire:model="formData.nom_destinatario" id="guide-recipient-name" type="text" class="control" maxlength="50" placeholder="Nombre completo o razón social" @disabled($locked)>
                                         @error('formData.nom_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label for="guide-recipient-id">Identificación</label>
-                                        <input wire:model="formData.dni_destinatario" id="guide-recipient-id" type="text" class="control" maxlength="20" placeholder="Cédula, RUC o pasaporte (opcional)" @disabled($isViewing)>
+                                        <input wire:model="formData.dni_destinatario" id="guide-recipient-id" type="text" class="control" maxlength="20" placeholder="Cédula, RUC o pasaporte (opcional)" @disabled($locked)>
                                         @error('formData.dni_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field field-wide" style="grid-column: 1 / -1;">
                                         <label for="guide-recipient-address">Dirección</label>
-                                        <input wire:model="formData.direccion_destinatario" id="guide-recipient-address" type="text" class="control" maxlength="100" placeholder="Dirección completa (opcional)" @disabled($isViewing)>
+                                        <input wire:model="formData.direccion_destinatario" id="guide-recipient-address" type="text" class="control" maxlength="100" placeholder="Dirección completa (opcional)" @disabled($locked)>
                                         @error('formData.direccion_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label for="guide-recipient-phone">Teléfono</label>
-                                        <input wire:model="formData.fono_destinatario" id="guide-recipient-phone" type="text" class="control" maxlength="20" placeholder="Teléfono de contacto (opcional)" @disabled($isViewing)>
+                                        <input wire:model="formData.fono_destinatario" id="guide-recipient-phone" type="text" class="control" maxlength="20" placeholder="Teléfono de contacto (opcional)" @disabled($locked)>
                                         @error('formData.fono_destinatario') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                 </div>
@@ -322,7 +323,7 @@
                                     <span style="font-size: 16px;">📋</span>
                                     <h3 style="margin: 0; font-size: 14px; font-weight: 700; color: #1e293b; text-transform: uppercase; letter-spacing: 0.03em;">4. LÍNEAS DE DETALLE Y COSTOS</h3>
                                 </div>
-                                @unless ($isViewing)
+                                @unless ($isViewing || $secretaryLocked)
                                     <button wire:click="addDetail" type="button" class="button secondary" style="font-size: 12px; padding: 6px 12px;">+ Agregar línea</button>
                                 @endunless
                             </div>
@@ -370,7 +371,7 @@
                                             </div>
                                             <div class="field">
                                                 <label for="guide-description-{{ $index }}">Artículo / descripción *</label>
-                                                <input wire:model="detalles.{{ $index }}.descripcion" id="guide-description-{{ $index }}" type="text" class="control" maxlength="100" placeholder="Nombre y descripción del artículo" @disabled($isViewing)>
+                                                <input wire:model="detalles.{{ $index }}.descripcion" id="guide-description-{{ $index }}" type="text" class="control" maxlength="100" placeholder="Nombre y descripción del artículo" @disabled($isViewing || $secretaryLocked)>
                                             </div>
                                             <div class="field">
                                                 <label for="guide-unit-value-{{ $index }}">Valor unitario *</label>
@@ -380,7 +381,7 @@
                                                 <label>Total de línea</label>
                                                 <div class="control" style="background: #fff; font-weight: 700; display: flex; align-items: center;">$<span data-guide-line-total>{{ number_format(round((int) ($detail['cantidad'] ?? 0) * round((float) ($detail['v_unitario'] ?? 0), 2), 2), 2) }}</span></div>
                                             </div>
-                                            @unless ($isViewing)
+                                            @unless ($isViewing || $secretaryLocked)
                                                 <button wire:click="prepareRemoveDetail({{ $index }})" type="button" class="text-button danger" title="Quitar línea" style="font-size: 20px; font-weight: 700; text-align: center;">×</button>
                                             @endunless
                                         </div>
@@ -398,12 +399,12 @@
                                     </div>
                                     <div class="field">
                                         <label for="guide-surcharge">Recargo</label>
-                                        <input wire:model="formData.recargo" id="guide-surcharge" type="number" class="control" min="0" step="0.01" placeholder="Recargo en USD (opcional)" data-guide-amount-input data-guide-recargo @disabled($isViewing)>
+                                        <input wire:model="formData.recargo" id="guide-surcharge" type="number" class="control" min="0" step="0.01" placeholder="Recargo en USD (opcional)" data-guide-amount-input data-guide-recargo @disabled($locked)>
                                         @error('formData.recargo') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field">
                                         <label for="guide-insurance">Prima</label>
-                                        <input wire:model="formData.prima" id="guide-insurance" type="number" class="control" min="0" step="0.01" placeholder="Prima en USD (opcional)" data-guide-amount-input data-guide-prima @disabled($isViewing)>
+                                        <input wire:model="formData.prima" id="guide-insurance" type="number" class="control" min="0" step="0.01" placeholder="Prima en USD (opcional)" data-guide-amount-input data-guide-prima @disabled($locked)>
                                         @error('formData.prima') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                     <div class="field" style="background: #e0f2fe; padding: 8px; border-radius: 6px;">
@@ -422,23 +423,23 @@
                             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
                                 <div class="field">
                                     <label for="guide-client-reference">Guía del cliente</label>
-                                    <input wire:model="formData.guia_rem_cliente" id="guide-client-reference" type="text" class="control" maxlength="45" placeholder="Número de guía del cliente (opcional)" @disabled($isViewing)>
+                                    <input wire:model="formData.guia_rem_cliente" id="guide-client-reference" type="text" class="control" maxlength="45" placeholder="Número de guía del cliente (opcional)" @disabled($locked)>
                                 </div>
                                 <div class="field">
                                     <label for="guide-client-invoice">Factura del cliente</label>
-                                    <input wire:model="formData.factura_cliente" id="guide-client-invoice" type="text" class="control" maxlength="45" placeholder="Número de factura (opcional)" @disabled($isViewing)>
+                                    <input wire:model="formData.factura_cliente" id="guide-client-invoice" type="text" class="control" maxlength="45" placeholder="Número de factura (opcional)" @disabled($locked)>
                                 </div>
                                 <div class="field">
                                     <label for="guide-received-at">Fecha de recepción</label>
-                                    <input wire:model="formData.fecha_recepcion" id="guide-received-at" type="datetime-local" class="control" @disabled($isViewing)>
+                                    <input wire:model="formData.fecha_recepcion" id="guide-received-at" type="datetime-local" class="control" @disabled($locked)>
                                 </div>
                                 <div class="field">
                                     <label for="guide-received-by">Nombre de quien recibe</label>
-                                    <input wire:model="formData.nombre_recibe" id="guide-received-by" type="text" class="control" maxlength="45" placeholder="Nombre de la persona que recibe (opcional)" @disabled($isViewing)>
+                                    <input wire:model="formData.nombre_recibe" id="guide-received-by" type="text" class="control" maxlength="45" placeholder="Nombre de la persona que recibe (opcional)" @disabled($locked)>
                                 </div>
                                 <div class="field field-wide" style="grid-column: 1 / -1;">
                                     <label for="guide-notes">Observaciones</label>
-                                    <textarea wire:model="formData.nota" id="guide-notes" class="control" rows="2" placeholder="Agrega observaciones o notas (opcional)" @disabled($isViewing)></textarea>
+                                    <textarea wire:model="formData.nota" id="guide-notes" class="control" rows="2" placeholder="Agrega observaciones o notas (opcional)" @disabled($locked)></textarea>
                                 </div>
                             </div>
                         </section>
@@ -542,20 +543,4 @@
         </div>
     @endif
 
-    @if ($showDeleteModal)
-        <div class="resource-modal-backdrop">
-            <section class="resource-modal" role="alertdialog" aria-modal="true" style="max-width:480px;">
-                <header class="resource-modal-header">
-                    <div><p class="eyebrow">Confirmar acción</p><h2>Eliminar guía</h2></div>
-                </header>
-                <div class="resource-modal-body">
-                    <p>¿Deseas eliminar la guía <strong>{{ $deleteLabel }}</strong>?</p>
-                </div>
-                <footer class="resource-modal-footer">
-                    <button wire:click="$set('showDeleteModal', false)" type="button" class="button secondary">Cancelar</button>
-                    <button wire:click="confirmDelete" type="button" class="button danger">Eliminar</button>
-                </footer>
-            </section>
-        </div>
-    @endif
 </div>

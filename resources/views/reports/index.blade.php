@@ -353,13 +353,13 @@
                             <div class="field">
                                 <label for="fecha_inicio">Fecha inicial <span style="color:#b42318">*</span></label>
                                 <input type="date" name="fecha_inicio" id="fecha_inicio" class="control"
-                                    value="{{ old('fecha_inicio', date('Y-m-01')) }}" max="{{ date('Y-m-d') }}" required>
+                                    value="{{ old('fecha_inicio', date('Y-m-01')) }}" required>
                             </div>
 
                             <div class="field">
                                 <label for="fecha_final">Fecha final <span style="color:#b42318">*</span></label>
                                 <input type="date" name="fecha_final" id="fecha_final" class="control"
-                                    value="{{ old('fecha_final', date('Y-m-d')) }}" max="{{ date('Y-m-d') }}" required>
+                                    value="{{ old('fecha_final', date('Y-m-d')) }}" required>
                             </div>
                         </div>
                     </div>

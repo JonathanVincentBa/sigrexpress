@@ -119,9 +119,11 @@ class ReportesController extends Controller
             default => '',
         };
         if ($alias !== '') {
+            $prefijo = $request->input('fecha_inicio_'.$alias);
+            $prefijoFinal = $request->input('fecha_final_'.$alias);
             $request->merge([
-                'fecha_inicio' => $request->input('fecha_inicio', $request->input('fecha_inicio_'.$alias)),
-                'fecha_final' => $request->input('fecha_final', $request->input('fecha_final_'.$alias)),
+                'fecha_inicio' => $prefijo !== null && $prefijo !== '' ? $prefijo : $request->input('fecha_inicio'),
+                'fecha_final' => $prefijoFinal !== null && $prefijoFinal !== '' ? $prefijoFinal : $request->input('fecha_final'),
             ]);
         }
         $validated = $request->validate([

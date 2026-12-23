@@ -39,7 +39,6 @@
                                 <div class="row-actions">
                                     <button wire:click="view({{ $detail->id_detalle }})" class="text-button" type="button">Ver</button>
                                     <button wire:click="edit({{ $detail->id_detalle }})" class="text-button" type="button">Editar</button>
-                                    <button wire:click="prepareDelete({{ $detail->id_detalle }})" class="text-button danger" type="button">Eliminar</button>
                                 </div>
                             </td>
                         </tr>
@@ -141,23 +140,4 @@
         </div>
     @endif
 
-    @if ($showDeleteModal)
-        <div class="resource-modal-backdrop">
-            <section class="resource-modal" role="alertdialog" aria-modal="true" style="max-width:480px;">
-                <header class="resource-modal-header">
-                    <div>
-                        <p class="eyebrow">Confirmar acción</p>
-                        <h2>Eliminar detalle</h2>
-                    </div>
-                </header>
-                <div class="resource-modal-body">
-                    <p>¿Deseas eliminar la línea <strong>{{ $deleteLabel }}</strong>?</p>
-                </div>
-                <footer class="resource-modal-footer">
-                    <button wire:click="$set('showDeleteModal', false)" type="button" class="button secondary">Cancelar</button>
-                    <button wire:click="confirmDelete" type="button" class="button danger">Eliminar</button>
-                </footer>
-            </section>
-        </div>
-    @endif
 </div>

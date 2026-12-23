@@ -133,6 +133,52 @@ it('allows digitadores to choose any agency, see guides and create guides and re
     $this->get(route('reports.index'))->assertForbidden();
 });
 
+it('only lets secretaries change destination and detail quantities and prices', function () {
+    [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $creator = User::factory()->create();
+    $secretary = User::factory()->create();
+    $secretary->assignRole(Role::findOrCreate('Secretaria', 'web'));
+    $otherCity = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $destination = $branch->replicate()->fill(['nombre' => 'Agencia Cuenca', 'id_ciudad' => $otherCity->id_ciudad]);
+    $destination->save();
+    $guide = Cabecera::query()->create([
+        'id_sucursal' => $branch->id_sucursal, 'id_motivo_traslado' => $reason->id_motivo_traslado,
+        'id_forma_pago' => $payment->id_formas_pago, 'id_users' => $creator->id, 'id_persona' => $person->id_persona,
+        'ciudad_origen' => $city->descripcion, 'ciudad_destino' => $city->descripcion,
+        'nom_remitente' => $person->nombre, 'dni_remitente' => $person->num_dni,
+        'direccion_remitente' => $person->direccion, 'fono_remitente' => $person->telefono,
+        'nom_destinatario' => 'Destinatario', 'num_guia' => 1234567890, 'fecha_emision' => now(),
+        'flete' => 10, 'valor_guia' => 12, 'recargo' => 2, 'estado' => '1',
+    ]);
+    $detail = $guide->detalles()->create(['cantidad' => 1, 'descripcion' => 'Paquete', 'v_unitario' => 10, 'v_parcial' => 10]);
+    $this->actingAs($secretary);
+
+    Livewire::test(CabeceraManager::class)
+        ->call('edit', $guide->id_cabecera)
+        ->set('formData.nom_destinatario', 'No permitido')
+        ->set('formData.estado', '0')
+        ->set('formData.recargo', 100)
+        ->set('formData.ciudad_destino', 'Cuenca')
+        ->set('formData.id_sucursal_destino', $destination->id_sucursal)
+        ->set('detalles.0.cantidad', 2)
+        ->set('detalles.0.v_unitario', 7.25)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($guide->fresh()->nom_destinatario)->toBe('Destinatario')
+        ->and($guide->fresh()->estado)->toBe('1')
+        ->and((float) $guide->fresh()->recargo)->toBe(2.0)
+        ->and($guide->fresh()->ciudad_destino)->toBe('Cuenca')
+        ->and($guide->fresh()->id_sucursal_destino)->toBe($destination->id_sucursal)
+        ->and((float) $guide->fresh()->flete)->toBe(14.5)
+        ->and((float) $guide->fresh()->valor_guia)->toBe(16.5)
+        ->and((float) $detail->fresh()->v_parcial)->toBe(14.5);
+
+    Livewire::test(CabeceraManager::class)->call('edit', $guide->id_cabecera)
+        ->set('detalles.0.descripcion', 'No permitido')
+        ->call('save')->assertForbidden();
+});
+
 it('restricts digitadores to creating clients in the persona directory', function () {
     [$branch, , , $person] = createCabeceraManagerPaymentReferences('EFECTIVO');
     $user = User::factory()->create();
