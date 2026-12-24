@@ -86,8 +86,18 @@
                     <button wire:click="closeGuideForm" class="close-btn" type="button" aria-label="Cerrar" style="width: 36px; height: 36px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #475569; font-size: 20px; cursor: pointer; display: grid; place-items: center; transition: all 0.2s;">×</button>
                 </header>
 
-                <form wire:submit="save" style="display: flex; flex-direction: column; flex: 1; overflow: hidden;">
+                <form wire:submit="save" novalidate data-guide-save-form style="display: flex; flex-direction: column; flex: 1; overflow: hidden;">
                     <div class="resource-modal-body" style="flex: 1; overflow-y: auto; padding: 28px; background: #f1f5f9; display: grid; gap: 24px;">
+                        @if ($errors->any())
+                            <div role="alert" data-guide-save-errors x-init="$el.scrollIntoView({ block: 'nearest' })" class="sticky top-0 z-10 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-700 dark:bg-red-950 dark:text-red-100">
+                                <strong>Revisa los siguientes campos antes de guardar:</strong>
+                                <ul class="mt-2 list-inside list-disc">
+                                    @foreach ($errors->all() as $error)
+                                        <li>{{ $error }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
                         <section style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
                             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px;">
                                 <span style="font-size: 16px;">📌</span>
@@ -178,7 +188,7 @@
                                 @if ($requiresBankDetails)
                                     <div class="field">
                                         <label for="guide-bank">Banco *</label>
-                                        <x-searchable-select wire:model="formData.banco" id="guide-bank" class="control" :disabled="$locked">
+                                        <x-searchable-select wire:model="formData.banco" id="guide-bank" class="control" :disabled="$locked" required aria-required="true">
                                             <option value="">Selecciona un banco</option>
                                             @foreach (['Banco Pichincha', 'Banco Guayaquil', 'Produbanco', 'Banco del Pacífico', 'Banco Internacional', 'Banco Bolivariano', 'Cooperativa JEP', 'Cooperativa Jardín Azuayo', 'BanEcuador'] as $banco)
                                                 <option value="{{ mb_strtoupper($banco) }}">{{ $banco }}</option>
@@ -188,7 +198,7 @@
                                     </div>
                                     <div class="field">
                                         <label for="guide-voucher">Número de transacción / comprobante *</label>
-                                        <input wire:model="formData.numero_comprobante" id="guide-voucher" type="text" class="control" maxlength="100" placeholder="Ingresa el número de comprobante" @disabled($locked)>
+                                        <input wire:model="formData.numero_comprobante" id="guide-voucher" type="text" class="control" maxlength="100" placeholder="Ingresa el número de comprobante" @disabled($locked) required aria-required="true">
                                         @error('formData.numero_comprobante') <span class="field-error">{{ $message }}</span> @enderror
                                     </div>
                                 @endif
@@ -454,7 +464,10 @@
                     <footer class="resource-modal-footer" style="background: #f8fafc; padding: 16px 28px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 12px;">
                         <button wire:click="closeGuideForm" type="button" class="button secondary" style="padding: 10px 20px;">{{ $isViewing ? 'Cerrar' : 'Cancelar' }}</button>
                         @unless ($isViewing)
-                            <button type="submit" class="button primary" wire:loading.attr="disabled" style="padding: 10px 24px; font-size: 13.5px;">Guardar Guía</button>
+                            <button type="submit" class="button primary" wire:loading.attr="disabled" wire:target="save" style="padding: 10px 24px; font-size: 13.5px;">
+                                <span wire:loading.remove wire:target="save">Guardar Guía</span>
+                                <span wire:loading wire:target="save">Guardando...</span>
+                            </button>
                         @endunless
                     </footer>
                 </form>

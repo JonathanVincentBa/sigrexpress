@@ -70,6 +70,11 @@ class CabeceraManager extends Component
 
     public function updatedFormData(mixed $value, string $key): void
     {
+        if (in_array($key, ['fecha_anulacion', 'fecha_cancelacion'], true)) {
+            unset($this->formData[$key]);
+
+            return;
+        }
         if ($this->isEditing && $this->currentUser()?->isSecretary() && ! in_array($key, ['ciudad_destino', 'id_sucursal_destino'], true)) {
             return;
         }
@@ -122,9 +127,16 @@ class CabeceraManager extends Component
     {
         $description = Str::upper(Str::ascii($payment?->descripcion ?? ''));
 
-        return ! str_contains($description, 'PENDIENTE')
-            && ! str_contains($description, 'POR COBRAR')
-            && (str_contains($description, 'TRANSFERENCIA') || str_contains($description, 'DEPOSITO') || str_contains($description, 'DPTO'));
+        return str_contains($description, 'TRANSFERENCIA') || str_contains($description, 'DEPOSITO') || str_contains($description, 'DPTO');
+    }
+
+    private function isConfirmedPayment(?FormasPago $payment): bool
+    {
+        $description = Str::upper(Str::ascii($payment?->descripcion ?? ''));
+
+        return $this->requiresBankDetails($payment)
+            && ! str_contains($description, 'PENDIENTE')
+            && ! str_contains($description, 'POR COBRAR');
     }
 
     public function updatedClientSearch(): void
@@ -298,6 +310,7 @@ class CabeceraManager extends Component
         }
         abort_if($currentUser?->isDigitador() && ($this->isEditing || $this->selectedId !== null), 403);
         abort_if($this->isViewing, 403);
+        unset($this->formData['fecha_anulacion'], $this->formData['fecha_cancelacion']);
         $currentUserId = Auth::id();
         $guide = $this->isEditing ? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId) : null;
         if ($this->isCajaContext() && $guide) {
@@ -321,15 +334,21 @@ class CabeceraManager extends Component
             $this->formData['id_sucursal'] = $originBranch;
         }
 
-        $this->formData['ciudad_origen'] = $this->branchCity($this->formData['id_sucursal'] ?? null);
+        $originBranch = $this->formData['id_sucursal'] ?? null;
+        $this->formData['ciudad_origen'] = $this->branchCity($originBranch);
+        if ($guide && empty($guide->id_sucursal) && empty($originBranch)) {
+            $this->formData['id_sucursal'] = null;
+            $this->formData['ciudad_origen'] = $guide->ciudad_origen;
+        }
+        if ($guide && empty($guide->id_persona) && empty($this->formData['id_persona'])) {
+            $this->formData['id_persona'] = null;
+        }
         $this->formData['id_sucursal_destino'] = ($this->formData['id_sucursal_destino'] ?? null) ?: null;
-        $this->formData['id_sucursal_destino'] = $this->validateDestinationAgency($this->formData['ciudad_destino'], $this->formData['id_sucursal_destino'], 'formData.id_sucursal_destino');
         $paymentMethod = FormasPago::withTrashed()->find($this->formData['id_forma_pago'] ?? null);
         $requiresBankDetails = $this->requiresBankDetails($paymentMethod);
 
         if (! $requiresBankDetails) {
-            $this->formData['banco'] = null;
-            $this->formData['numero_comprobante'] = null;
+            unset($this->formData['banco'], $this->formData['numero_comprobante']);
         }
 
         if (trim((string) ($this->formData['num_guia_trans'] ?? '')) === '') {
@@ -337,14 +356,14 @@ class CabeceraManager extends Component
         }
 
         $validated = $this->validate([
-            'formData.id_sucursal' => ['required', 'exists:sucursal,id_sucursal'],
+            'formData.id_sucursal' => [$guide && empty($guide->id_sucursal) ? 'nullable' : 'required', 'exists:sucursal,id_sucursal'],
             'formData.id_sucursal_destino' => ['nullable', 'exists:sucursal,id_sucursal'],
-            'formData.banco' => [$requiresBankDetails ? 'required' : 'nullable', 'string', 'max:100'],
-            'formData.numero_comprobante' => [$requiresBankDetails ? 'required' : 'nullable', 'string', 'max:100'],
+            'formData.banco' => [Rule::excludeUnless($requiresBankDetails), 'required', 'string', 'max:100'],
+            'formData.numero_comprobante' => [Rule::excludeUnless($requiresBankDetails), 'required', 'string', 'max:100'],
             'formData.id_motivo_traslado' => ['required', 'exists:motivo_traslado,id_motivo_traslado'],
             'formData.id_forma_pago' => ['required', 'exists:formas_pago,id_formas_pago'],
             'formData.id_persona' => [
-                'required',
+                $guide && empty($guide->id_persona) ? 'nullable' : 'required',
                 Rule::exists('persona', 'id_persona')->where(fn ($query) => $query->where('tipo_persona', 'C')),
             ],
             'formData.ciudad_origen' => ['required', 'string', 'max:50'],
@@ -366,7 +385,6 @@ class CabeceraManager extends Component
             'formData.num_guia_trans' => ['nullable', 'integer', 'min:0'],
             'formData.fecha_emision' => ['required', 'date'],
             'formData.fecha_recepcion' => ['nullable', 'date'],
-            'formData.fecha_cancelacion' => ['nullable', 'date'],
             'formData.guia_rem_cliente' => ['nullable', 'string', 'max:45'],
             'formData.factura_cliente' => ['nullable', 'string', 'max:45'],
             'formData.recargo' => ['nullable', 'numeric', 'min:0'],
@@ -382,9 +400,17 @@ class CabeceraManager extends Component
             'detalles.*.descripcion' => ['required', 'string', 'max:100'],
             'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
         ]);
+        $validated['formData']['id_sucursal_destino'] = $this->validateDestinationAgency(
+            $validated['formData']['ciudad_destino'],
+            $validated['formData']['id_sucursal_destino'],
+            'formData.id_sucursal_destino',
+        );
 
         DB::transaction(function () use ($validated, $currentUser, $currentUserId, $requiresBankDetails, $paymentMethod, $guide): void {
             $guideData = $validated['formData'];
+            if (! $requiresBankDetails) {
+                unset($guideData['banco'], $guideData['numero_comprobante']);
+            }
             if ($this->isCajaContext() && $guide) {
                 $guideData['nom_destinatario'] = $guide->nom_destinatario;
             }
@@ -412,22 +438,23 @@ class CabeceraManager extends Component
             $guideData['flete'] = $calculatedFlete;
             $guideData['recargo'] = round($recargo, 2);
             $guideData['prima'] = round($prima, 2);
-            $guideData['estatus_cobro'] = $requiresBankDetails || str_contains(
-                mb_strtoupper(trim($paymentMethod->descripcion)),
-                'EFECTIVO',
-            )
-                ? 'Cancelado'
-                : 'Pendiente';
+            $samePayment = $guide !== null && (string) $guide->id_forma_pago === (string) $guideData['id_forma_pago'];
+            $guideData['estatus_cobro'] = $samePayment && $guide->estatus_cobro !== null && $guide->estatus_cobro !== ''
+                ? $guide->estatus_cobro
+                : ($this->isConfirmedPayment($paymentMethod) || str_contains(
+                    mb_strtoupper(trim($paymentMethod->descripcion)),
+                    'EFECTIVO',
+                ) ? 'Cancelado' : 'Pendiente');
 
-            if ($guideData['estatus_cobro'] === 'Pendiente') {
-                $guideData['fecha_cancelacion'] = null;
-            } elseif (empty($guideData['fecha_cancelacion'])) {
-                $guideData['fecha_cancelacion'] = $guide?->fecha_cancelacion ?? now('America/Guayaquil');
+            if ($guide === null && $guideData['estatus_cobro'] === 'Cancelado') {
+                $guideData['fecha_cancelacion'] = now('America/Guayaquil');
+            } elseif ($guide !== null && $guide->estatus_cobro !== $guideData['estatus_cobro']) {
+                $guideData['fecha_cancelacion'] = $guideData['estatus_cobro'] === 'Cancelado'
+                    ? now('America/Guayaquil')
+                    : null;
             }
 
-            foreach (['fecha_recepcion', 'fecha_cancelacion'] as $dateField) {
-                $guideData[$dateField] = $guideData[$dateField] ?: null;
-            }
+            $guideData['fecha_recepcion'] = $guideData['fecha_recepcion'] ?: null;
             $guideData['valor_guia'] = round(
                 $calculatedFlete + $recargo + $prima,
                 2,
@@ -508,16 +535,18 @@ class CabeceraManager extends Component
             abort(403, 'No puedes quitar líneas de la guía.');
         }
         $branch = $this->validateDestinationAgency($destination, $branch, 'formData.id_sucursal_destino');
-        $data = validator(['ciudad_destino' => $destination, 'id_sucursal_destino' => $branch, 'detalles' => $lines], [
-            'ciudad_destino' => ['required', 'string', 'max:50'],
-            'id_sucursal_destino' => ['nullable', 'integer', 'exists:sucursal,id_sucursal'],
+        $this->formData['ciudad_destino'] = $destination;
+        $this->formData['id_sucursal_destino'] = $branch;
+        $data = $this->validate([
+            'formData.ciudad_destino' => ['required', 'string', 'max:50'],
+            'formData.id_sucursal_destino' => ['nullable', 'integer', 'exists:sucursal,id_sucursal'],
             'detalles' => ['array'],
             'detalles.*.id_detalle' => ['required', 'integer'],
             'detalles.*.cantidad' => ['required', 'integer', 'min:1'],
             'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
-        ])->validate();
+        ]);
         DB::transaction(function () use ($guide, $data, $originalDetails): void {
-            $guide->update(['ciudad_destino' => $data['ciudad_destino'], 'id_sucursal_destino' => $data['id_sucursal_destino']]);
+            $guide->update(['ciudad_destino' => $data['formData']['ciudad_destino'], 'id_sucursal_destino' => $data['formData']['id_sucursal_destino']]);
             $flete = 0.0;
             foreach ($data['detalles'] as $line) {
                 $original = $originalDetails->get((int) $line['id_detalle']);
@@ -711,7 +740,6 @@ class CabeceraManager extends Component
             'num_guia_trans' => '',
             'fecha_emision' => now()->format('Y-m-d\TH:i'),
             'fecha_recepcion' => '',
-            'fecha_cancelacion' => '',
             'guia_rem_cliente' => '',
             'factura_cliente' => '',
             'recargo' => '0.00',
@@ -743,11 +771,15 @@ class CabeceraManager extends Component
         $currentUser = $this->currentUser();
         $guide = Cabecera::query()
             ->forGuideManagement($currentUser)
-            ->with(['persona' => fn ($query) => $query->withTrashed(), 'sucursalDestino.ciudad', 'detalles' => fn ($query) => $query->forGuideManagement($currentUser)])
+            ->with(['persona' => fn ($query) => $query->withTrashed(), 'sucursalDestino.ciudad', 'formaPago', 'detalles' => fn ($query) => $query->forGuideManagement($currentUser)])
             ->findOrFail($id);
 
         $this->selectedId = $guide->id_cabecera;
         $this->formData = $guide->only(array_keys($this->defaultFormData()));
+        if (! $this->requiresBankDetails($guide->formaPago)) {
+            $this->formData['banco'] = '';
+            $this->formData['numero_comprobante'] = '';
+        }
         foreach (['ciudad_origen', 'ciudad_destino'] as $field) {
             $storedCity = mb_strtoupper((string) $this->formData[$field]);
             $this->formData[$field] = Ciudad::query()->get(['descripcion'])
@@ -768,7 +800,6 @@ class CabeceraManager extends Component
         }
         $this->formData['fecha_emision'] = $guide->fecha_emision->format('Y-m-d\TH:i');
         $this->formData['fecha_recepcion'] = $guide->fecha_recepcion?->format('Y-m-d\TH:i') ?? '';
-        $this->formData['fecha_cancelacion'] = $guide->fecha_cancelacion?->format('Y-m-d\TH:i') ?? '';
         $this->clientSearch = $guide->persona ? "{$guide->persona->nombre} · {$guide->persona->num_dni}" : (string) $guide->nom_remitente;
         $this->detalles = $guide->detalles->map(fn ($detail) => [
             'id_detalle' => $detail->id_detalle,

@@ -1067,6 +1067,7 @@ it('shares the guide edit form in caja and protects recipient names from adminis
 
     $component = Livewire::test(CajaManager::class)
         ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertSeeHtml('wire:submit="save" novalidate data-guide-save-form')
         ->assertSee('1. INFORMACIÓN GENERAL DE LA GUÍA')
         ->assertSee('3. DESTINATARIO')
         ->assertSee('4. LÍNEAS DE DETALLE Y COSTOS')
@@ -1076,7 +1077,9 @@ it('shares the guide edit form in caja and protects recipient names from adminis
         ->assertSee('Agencia de destino')
         ->set('formData.nom_destinatario', 'INTENTO DE CAMBIO')
         ->call('guardarEdicion')
-        ->assertHasErrors(['formData.id_sucursal_destino']);
+        ->assertHasErrors(['formData.id_sucursal_destino'])
+        ->assertSee('Revisa los siguientes campos antes de guardar')
+        ->assertSeeHtml('role="alert" data-guide-save-errors');
 
     $component->set('formData.id_sucursal_destino', $second->id_sucursal)
         ->call('guardarEdicion')
@@ -1093,6 +1096,57 @@ it('shares the guide edit form in caja and protects recipient names from adminis
         ->assertHasNoErrors();
 
     expect($guide->fresh()->nom_destinatario)->toBe('DESTINATARIO AUTORIZADO');
+});
+
+it('saves an active guide in caja without validating or overwriting an unrelated cancellation date', function (string $role) {
+    $user = User::factory()->create();
+    assignCajaTestRole($user, $role);
+    $user->givePermissionTo(cajaTestPermission('cajas.gestionar'));
+    [$guide, $detail] = createCajaTestGuide($user, 889991005);
+    $guide->update(['estatus_cobro' => 'Cancelado']);
+    DB::table('cabecera')->where('id_cabecera', $guide->id_cabecera)->update(['fecha_cancelacion' => 'fecha-historica-invalida']);
+    $this->actingAs($user);
+
+    $component = Livewire::test(CajaManager::class)
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertSet('formData.fecha_cancelacion', null)
+        ->set('formData.fecha_anulacion', 'tambien-invalida')
+        ->set('formData.fecha_cancelacion', 'no-es-una-fecha')
+        ->set('detalles.0.cantidad', 3)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('editingId', null);
+
+    expect(DB::table('cabecera')->where('id_cabecera', $guide->id_cabecera)->value('fecha_cancelacion'))->toBe('fecha-historica-invalida')
+        ->and($guide->fresh()->estado)->toBe('1')
+        ->and((int) $detail->fresh()->cantidad)->toBe(3)
+        ->and((float) $guide->fresh()->valor_guia)->toBe(3.69);
+})->with(['Administrador', 'Secretaria']);
+
+it('omits bank columns from caja updates for cash on delivery', function () {
+    $user = User::factory()->create();
+    assignCajaTestRole($user, 'Administrador');
+    $user->givePermissionTo(cajaTestPermission('cajas.gestionar'));
+    [$guide] = createCajaTestGuide($user, 573556);
+    $cash = FormasPago::query()->create(['descripcion' => 'AL COBRO', 'estado' => '1']);
+    $guide->update(['id_forma_pago' => $cash->id_formas_pago, 'estatus_cobro' => 'Cancelado', 'banco' => 'BANCO ANTERIOR', 'numero_comprobante' => 'ANTERIOR']);
+    $this->actingAs($user);
+
+    $component = Livewire::test(CajaManager::class)
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertDontSeeHtml('id="guide-bank"')
+        ->set('formData.banco', 'NO DEBE ENVIARSE')
+        ->set('formData.numero_comprobante', 'NO DEBE ENVIARSE');
+    DB::enableQueryLog();
+    $component->call('save')->assertHasNoErrors()->assertSet('editingId', null);
+    $updates = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_starts_with(strtolower($query['query']), 'update "cabecera"') || str_starts_with(strtolower($query['query']), 'update `cabecera`'));
+    DB::disableQueryLog();
+
+    expect($updates)->toHaveCount(1)
+        ->and($updates->first()['query'])->not->toContain('banco', 'numero_comprobante')
+        ->and($guide->fresh()->banco)->toBe('BANCO ANTERIOR')
+        ->and($guide->fresh()->numero_comprobante)->toBe('ANTERIOR')
+        ->and($guide->fresh()->estatus_cobro)->toBe('Cancelado');
 });
 
 it('uses city alone when a guide has no branch name or a zero destination branch', function () {
