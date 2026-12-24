@@ -4,6 +4,7 @@ use App\Http\Controllers\CajaReportController;
 use App\Http\Controllers\GuideCustomerSearchController;
 use App\Http\Controllers\ManifestPdfController;
 use App\Http\Controllers\ReportesController;
+use App\Http\Controllers\ReportExportController;
 use App\Livewire\DashboardManager;
 use App\Livewire\Resources\AuditManager;
 use App\Livewire\Resources\CabeceraManager;
@@ -61,6 +62,7 @@ Route::middleware('auth')->group(function () {
     // Módulos Operativos (Protegidos por permisos)
     Route::middleware('can:guias.acceso')->group(function () {
         Route::livewire('resources/guias', CabeceraManager::class)->name('resources.cabecera.index');
+        Route::get('resources/guias/{guide}/pdf', [ReportExportController::class, 'guidePdf'])->name('resources.guias.pdf');
         Route::get('resources/guias/clientes/buscar', GuideCustomerSearchController::class)->name('resources.guias.clientes.buscar');
         Route::livewire('resources/detalles', DetalleManager::class)->middleware('can:guias.modulos_operativos')->name('resources.detalle.index');
         Route::livewire('resources/estados-guia', GuiaEstadoManager::class)->middleware('can:guias.modulos_operativos')->name('resources.guia-estado.index');

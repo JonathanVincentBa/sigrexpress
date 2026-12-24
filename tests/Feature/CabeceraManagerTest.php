@@ -88,6 +88,7 @@ it('allows digitadores to choose any agency, see guides and create guides and re
         ->set('formData.id_motivo_traslado', $reason->id_motivo_traslado)
         ->set('formData.id_forma_pago', $payment->id_formas_pago)
         ->set('formData.ciudad_destino', $city->descripcion)
+        ->set('formData.id_sucursal_destino', $other->id_sucursal)
         ->set('formData.nom_destinatario', 'Destinatario')
         ->set('detalles.0.cantidad', 1)
         ->set('detalles.0.descripcion', 'Paquete')
@@ -346,7 +347,7 @@ it('offers destination agencies only after their city is selected', function () 
         ->set('formData.id_sucursal_destino', $otherBranch->id_sucursal)
         ->assertSet('formData.ciudad_destino', $otherCity->descripcion)
         ->set('formData.ciudad_destino', $city->descripcion)
-        ->assertSet('formData.id_sucursal_destino', '')
+        ->assertSet('formData.id_sucursal_destino', (string) $branch->id_sucursal)
         ->assertViewHas('sucursalesDestino', fn ($branches) => $branches->contains('id_sucursal', $branch->id_sucursal) && ! $branches->contains('id_sucursal', $otherBranch->id_sucursal))
         ->set('formData.id_sucursal_destino', $branch->id_sucursal)
         ->set('formData.ciudad_destino', $cityWithoutBranches->descripcion)
@@ -404,6 +405,52 @@ it('saves matching agencies, allows destinations without agencies and rejects mi
         ->and($guide->id_sucursal_destino)->toBeNull();
 });
 
+it('requires an active destination agency when available and auto selects the only active agency', function () {
+    [$branch, $reason, $payment, $person, $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
+    $cuenca = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $inactive = $branch->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Inactiva', 'estado' => '0']);
+    $inactive->save();
+    $this->actingAs(User::factory()->create());
+
+    $component = Livewire::test(CabeceraManager::class)
+        ->call('create')
+        ->set('formData.num_guia', '1234567890')
+        ->set('formData.id_sucursal', $branch->id_sucursal)
+        ->set('formData.id_motivo_traslado', $reason->id_motivo_traslado)
+        ->set('formData.id_forma_pago', $payment->id_formas_pago)
+        ->set('formData.id_persona', $person->id_persona)
+        ->set('formData.nom_remitente', $person->nombre)
+        ->set('formData.dni_remitente', $person->num_dni)
+        ->set('formData.direccion_remitente', $person->direccion)
+        ->set('formData.fono_remitente', $person->telefono)
+        ->set('formData.nom_destinatario', 'Destinatario')
+        ->set('detalles.0.cantidad', 1)
+        ->set('detalles.0.descripcion', 'Paquete')
+        ->set('detalles.0.v_unitario', 10)
+        ->set('formData.ciudad_destino', $cuenca->descripcion)
+        ->assertDontSeeHtml('id="guide-destination-branch"')
+        ->assertSet('formData.id_sucursal_destino', '');
+
+    $active = $branch->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Activa', 'estado' => '1']);
+    $active->save();
+    $component->set('formData.ciudad_destino', $city->descripcion)
+        ->set('formData.ciudad_destino', $cuenca->descripcion)
+        ->assertSet('formData.id_sucursal_destino', (string) $active->id_sucursal)
+        ->assertSeeHtml('required')
+        ->set('formData.id_sucursal_destino', '')
+        ->call('save')
+        ->assertHasErrors(['formData.id_sucursal_destino'])
+        ->assertSee('Selecciona una agencia de destino; esta ciudad tiene agencias activas.')
+        ->set('formData.id_sucursal_destino', $inactive->id_sucursal)
+        ->call('save')
+        ->assertHasErrors(['formData.id_sucursal_destino'])
+        ->set('formData.id_sucursal_destino', $active->id_sucursal)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Cabecera::query()->sole()->id_sucursal_destino)->toBe($active->id_sucursal);
+});
+
 it('prevents a secretary from changing the assigned origin branch', function () {
     [$branch, , , , $city] = createCabeceraManagerPaymentReferences('EFECTIVO');
     $otherBranch = $branch->replicate();
@@ -447,12 +494,16 @@ it('lets a secretary edit guide details from another agency without moving the o
         ->assertSet('isViewing', false)
         ->assertSet('formData.id_sucursal', $branch->id_sucursal)
         ->assertSet('detalles.0.id_detalle', $detail->id_detalle)
-        ->set('detalles.0.descripcion', 'Paquete editado')
+        ->set('formData.id_sucursal_destino', $branch->id_sucursal)
+        ->set('detalles.0.cantidad', 2)
+        ->set('detalles.0.v_unitario', 12)
         ->call('save')
         ->assertHasNoErrors()
         ->assertSet('showModal', false);
 
-    expect($detail->fresh()->descripcion)->toBe('PAQUETE EDITADO')
+    expect($detail->fresh()->descripcion)->toBe('Paquete')
+        ->and((int) $detail->fresh()->cantidad)->toBe(2)
+        ->and((float) $detail->fresh()->v_parcial)->toBe(24.0)
         ->and($guide->fresh()->id_sucursal)->toBe($branch->id_sucursal);
 });
 

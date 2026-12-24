@@ -118,8 +118,8 @@ class GuideReportQuery
             ])
             ->with([
                 'persona:id_persona,nombre,num_dni',
-                'sucursal' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->select(['id_sucursal', 'id_ciudad', 'nombre']),
-                'sucursalDestino' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->select(['id_sucursal', 'id_ciudad', 'nombre']),
+                'sucursal' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->select(['id_sucursal', 'id_ciudad', 'nombre'])->with('ciudad:id_ciudad,descripcion'),
+                'sucursalDestino' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->select(['id_sucursal', 'id_ciudad', 'nombre'])->with('ciudad:id_ciudad,descripcion'),
                 'usuario:id,name',
             ])
             ->withSum([

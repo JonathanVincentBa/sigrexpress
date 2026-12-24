@@ -444,33 +444,9 @@ class GuideReportService
             ->orderBy($tipo === 'cierres_diarios' && $criterioCierre === 'actualizado' ? 'c.updated_at' : ($tipo === 'cierres_diarios' && $criterioCierre !== 'emitidas' ? 'c.fecha_cancelacion' : 'c.fecha_emision'), 'asc')
             ->orderBy('c.id_cabecera', 'asc')
             ->get()
-            ->each(function (object $guia) use ($tipo, $usaUbicaciones, $filtros): void {
-                if ($usaUbicaciones || in_array($tipo, ['manifiesto_origen', 'manifiesto_destino'], true)) {
-                    $guia->origen_completo = $this->formatearUbicacionManifiesto(
-                        $guia->ciudad_origen,
-                        $guia->agencia_origen,
-                        $guia->ciudad_agencia,
-                        $filtros['ubicaciones_resueltas_origen'] ?? [],
-                        $guia->sucursal_origen_id,
-                    );
-                    $guia->destino_completo = $this->formatearUbicacionManifiesto(
-                        $guia->ciudad_destino,
-                        $guia->agencia_destino,
-                        $guia->ciudad_agencia_destino,
-                        $filtros['ubicaciones_resueltas_destino'] ?? [],
-                        $guia->sucursal_destino_id,
-                    );
-
-                    return;
-                }
-                $guia->origen_completo = Cabecera::formatearOrigen(
-                    $guia->agencia_origen,
-                    $guia->ciudad_origen ?: $guia->ciudad_agencia,
-                );
-                $guia->destino_completo = Cabecera::formatearOrigen(
-                    $guia->agencia_destino,
-                    $guia->ciudad_destino ?: $guia->ciudad_agencia_destino,
-                );
+            ->each(function (object $guia): void {
+                $guia->origen_completo = Cabecera::formatearUbicacion($guia->ciudad_origen, $guia->agencia_origen, $guia->ciudad_agencia);
+                $guia->destino_completo = Cabecera::formatearUbicacion($guia->ciudad_destino, $guia->agencia_destino, $guia->ciudad_agencia_destino);
             });
 
         // Resumen agrupado por ruta (para manifiestos)
@@ -606,38 +582,5 @@ class GuideReportService
     private function normalizarTextoUbicacion(string $texto): string
     {
         return Str::of($texto)->trim()->upper()->replaceMatches('/\s+/', ' ')->replaceMatches('/\s*-\s*/', '-')->toString();
-    }
-
-    /**
-     * @param  list<array{ciudad: string, sucursal_id: int|null, agencia: string|null, etiqueta: string}>  $ubicaciones
-     */
-    private function formatearUbicacionManifiesto(?string $ciudad, ?string $agencia, ?string $ciudadAgencia, array $ubicaciones = [], int|string|null $sucursalId = null): string
-    {
-        $ciudad = trim((string) $ciudad);
-        $ciudadAgencia = trim((string) $ciudadAgencia);
-        $agencia = $agencia !== null ? trim($agencia) : null;
-        if ($ciudad !== '' && $ciudadAgencia !== '' && mb_strtolower($ciudad) !== mb_strtolower($ciudadAgencia)) {
-            $alias = LegacyBranchCityAliases::ALIASES[mb_strtoupper($ciudad)] ?? null;
-            $seleccionada = $sucursalId !== null && collect($ubicaciones)->contains(fn (array $ubicacion): bool => (string) $ubicacion['sucursal_id'] === (string) $sucursalId);
-            if ($seleccionada || ($alias !== null && $alias['branch'] !== null && $agencia !== null && $agencia !== ''
-                && $this->normalizarTextoUbicacion($alias['branch']) === $this->normalizarTextoUbicacion($agencia)
-                && $this->normalizarTextoUbicacion($alias['city']) === $this->normalizarTextoUbicacion($ciudadAgencia))) {
-                $ciudad = $ciudadAgencia;
-            } else {
-                $agencia = null;
-            }
-        }
-        if (($agencia === null || $agencia === '') && $ciudad !== '') {
-            $texto = Str::ascii($this->normalizarTextoUbicacion($ciudad));
-            $coincidencias = collect($ubicaciones)->filter(fn (array $ubicacion): bool => ! empty($ubicacion['sucursal_id'])
-                && in_array($texto, array_map(fn (string $valor): string => Str::ascii($valor), $this->textosUbicacion($ubicacion)), true));
-            if ($coincidencias->count() === 1) {
-                $ubicacion = $coincidencias->first();
-                $ciudad = $ubicacion['ciudad'];
-                $agencia = $ubicacion['agencia'];
-            }
-        }
-
-        return Cabecera::formatearOrigen($ciudad !== '' ? $ciudad : $ciudadAgencia, $agencia);
     }
 }

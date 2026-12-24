@@ -43,7 +43,7 @@
                     <td>{{ $guide->num_guia }}</td>
                     <td>{{ $guide->fecha_emision?->format('d/m/Y') }}</td>
                     <td>{{ $guide->origen_completo }}</td>
-                    <td>{{ $guide->destino_formateado }}</td>
+                    <td>{{ $guide->destino_completo }}</td>
                     <td>{{ $guide->persona?->nombre ?? $guide->nom_remitente }}</td>
                     <td>{{ $guide->nom_destinatario }}</td>
                     <td>{{ $guide->sucursal?->nombre ?? '—' }}</td>

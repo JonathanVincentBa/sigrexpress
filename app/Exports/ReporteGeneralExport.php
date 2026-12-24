@@ -42,8 +42,8 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents
         return [
             'N.º Guía',
             ($this->filtros['tipo_reporte'] ?? '') === 'cierres_diarios' && ($this->filtros['criterio'] ?? 'canceladas') === 'canceladas' ? 'Fecha Cancelación' : 'Fecha Emisión',
-            'Origen (Sucursal - Ciudad)',
-            'Destino (Sucursal - Ciudad)',
+            'Origen (Ciudad - Agencia)',
+            'Destino (Ciudad - Agencia)',
             'Remitente',
             'Destinatario',
             'Forma de Pago',
@@ -67,7 +67,7 @@ class ReporteGeneralExport implements FromCollection, ShouldAutoSize, WithEvents
         return [
             $guia->num_guia ?? '',
             $date ? date('d/m/Y', strtotime((string) $date)) : '',
-            $guia->origen_completo ?? $guia->origen_reporte ?? $guia->ciudad_origen ?? '',
+            $guia->origen_completo ?? $guia->ciudad_origen ?? '',
             $guia->destino_completo ?? $guia->ciudad_destino ?? '',
             $guia->nom_remitente ?? '',
             $guia->nom_destinatario ?? '',

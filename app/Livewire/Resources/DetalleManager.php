@@ -189,7 +189,7 @@ class DetalleManager extends Component
 
         return view('livewire.resources.detalle-manager', [
             'details' => Detalle::query()
-                ->with('cabecera:id_cabecera,num_guia')
+                ->with(['cabecera:id_cabecera,num_guia,ciudad_origen,ciudad_destino,id_sucursal,id_sucursal_destino', 'cabecera.sucursal.ciudad', 'cabecera.sucursalDestino.ciudad'])
                 ->when($search !== '', function ($query) use ($search): void {
                     $query->where(function ($detailQuery) use ($search): void {
                         $detailQuery->where('descripcion', 'like', "%{$search}%")
@@ -199,13 +199,14 @@ class DetalleManager extends Component
                 ->latest('id_detalle')
                 ->simplePaginate(10),
             'selectedGuide' => $this->showModal && $this->id_cabecera !== ''
-                ? Cabecera::query()->find($this->id_cabecera, ['id_cabecera', 'num_guia', 'nom_destinatario'])
+                ? Cabecera::query()->with(['sucursal.ciudad', 'sucursalDestino.ciudad'])->find($this->id_cabecera, ['id_cabecera', 'num_guia', 'nom_destinatario', 'ciudad_origen', 'ciudad_destino', 'id_sucursal', 'id_sucursal_destino'])
                 : null,
             'guideResults' => $this->showModal && strlen($this->guideSearch) <= 20 && ctype_digit($this->guideSearch)
                 ? Cabecera::query()
                     ->where('num_guia', $this->guideSearch)
                     ->limit(1)
-                    ->get(['id_cabecera', 'num_guia', 'nom_destinatario'])
+                    ->with(['sucursal.ciudad', 'sucursalDestino.ciudad'])
+                    ->get(['id_cabecera', 'num_guia', 'nom_destinatario', 'ciudad_origen', 'ciudad_destino', 'id_sucursal', 'id_sucursal_destino'])
                 : collect(),
         ]);
     }

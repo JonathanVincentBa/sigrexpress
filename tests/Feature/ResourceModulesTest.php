@@ -1214,7 +1214,7 @@ it('reconciles legacy manifest text and branch identities without losing or dupl
         ->and($origin['total_bultos'])->toBe(6)
         ->and((float) $origin['total_valor'])->toBe(90.0)
         ->and($origin['guias']->first()->origen_completo)->toBe('Quito - Agencia Tumbaco')
-        ->and($origin['guias']->firstWhere('id_cabecera', $zero->id_cabecera)->origen_completo)->toBe('CUENCA - Agencia Cuenca');
+        ->and($origin['guias']->firstWhere('id_cabecera', $zero->id_cabecera)->origen_completo)->toBe('CUENCA');
 });
 
 it('ignores origin filters in a destination manifest when legacy cities are supplied', function () {

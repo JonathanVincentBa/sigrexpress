@@ -79,9 +79,17 @@ class CabeceraManager extends Component
 
         if ($key === 'ciudad_destino') {
             $destinationCity = $this->branchCity($this->formData['id_sucursal_destino'] ?? null);
-            if ($destinationCity !== '' && mb_strtoupper($destinationCity) !== mb_strtoupper((string) $value)) {
+            if ($destinationCity === '' || Str::ascii(Str::upper($destinationCity)) !== Str::ascii(Str::upper((string) $value))) {
                 $this->formData['id_sucursal_destino'] = '';
             }
+            $branches = Sucursal::activeForCity((string) $value)->limit(2)->get(['id_sucursal']);
+            if ($branches->count() === 1 && empty($this->formData['id_sucursal_destino'])) {
+                $this->formData['id_sucursal_destino'] = (string) $branches->sole()->id_sucursal;
+            }
+            $this->resetValidation('formData.id_sucursal_destino');
+        }
+        if ($key === 'id_sucursal_destino') {
+            $this->resetValidation('formData.id_sucursal_destino');
         }
 
         if ($key === 'id_forma_pago') {
@@ -134,6 +142,7 @@ class CabeceraManager extends Component
 
     public function create(): void
     {
+        abort_if($this->isCajaContext(), 403);
         $this->selectedId = null;
         $this->isEditing = false;
         $this->isViewing = false;
@@ -147,6 +156,9 @@ class CabeceraManager extends Component
     public function edit(int $id): void
     {
         abort_if($this->currentUser()?->isDigitador(), 403);
+        if ($this->isCajaContext()) {
+            abort_unless($this->currentUser()?->can('cajas.gestionar'), 403);
+        }
         $this->loadGuide($id);
         $this->isEditing = true;
         $this->isViewing = false;
@@ -154,8 +166,21 @@ class CabeceraManager extends Component
         $this->showModal = true;
     }
 
+    public function closeGuideForm(): void
+    {
+        $this->showModal = false;
+    }
+
+    protected function isCajaContext(): bool
+    {
+        return false;
+    }
+
     public function view(int $id): void
     {
+        if ($this->isCajaContext()) {
+            abort_unless($this->currentUser()?->can('cajas.gestionar'), 403);
+        }
         $this->loadGuide($id);
         $this->isEditing = true;
         $this->isViewing = true;
@@ -195,6 +220,7 @@ class CabeceraManager extends Component
 
     public function selectClient(int $id): void
     {
+        abort_if($this->isCajaContext() && $this->currentUser()?->isSecretary(), 403);
         $person = Persona::query()
             ->where('tipo_persona', 'C')
             ->where('estado', '1')
@@ -209,6 +235,7 @@ class CabeceraManager extends Component
 
     public function clearClient(): void
     {
+        abort_if($this->isCajaContext() && $this->currentUser()?->isSecretary(), 403);
         $this->formData['id_persona'] = '';
         $this->formData['nom_remitente'] = '';
         $this->formData['dni_remitente'] = '';
@@ -219,6 +246,7 @@ class CabeceraManager extends Component
 
     public function openQuickCustomerModal(?string $search = null): void
     {
+        abort_if($this->isCajaContext() && $this->currentUser()?->isSecretary(), 403);
         $search = trim($search ?? $this->clientSearch);
         $this->clearClient();
         $this->clientSearch = $search;
@@ -238,6 +266,7 @@ class CabeceraManager extends Component
 
     public function saveQuickCustomer(): void
     {
+        abort_if($this->isCajaContext() && $this->currentUser()?->isSecretary(), 403);
         $this->quickCustomer = $this->normalizeTextValues($this->quickCustomer);
 
         $validated = $this->validate([
@@ -264,10 +293,16 @@ class CabeceraManager extends Component
     public function save(): void
     {
         $currentUser = $this->currentUser();
+        if ($this->isCajaContext()) {
+            abort_unless($currentUser?->can('cajas.gestionar'), 403);
+        }
         abort_if($currentUser?->isDigitador() && ($this->isEditing || $this->selectedId !== null), 403);
         abort_if($this->isViewing, 403);
         $currentUserId = Auth::id();
         $guide = $this->isEditing ? Cabecera::query()->forGuideManagement($currentUser)->findOrFail($this->selectedId) : null;
+        if ($this->isCajaContext() && $guide) {
+            $this->formData['nom_destinatario'] = $guide->nom_destinatario;
+        }
         if ($guide && $currentUser?->isSecretary()) {
             $this->saveSecretaryChanges($guide);
 
@@ -288,6 +323,7 @@ class CabeceraManager extends Component
 
         $this->formData['ciudad_origen'] = $this->branchCity($this->formData['id_sucursal'] ?? null);
         $this->formData['id_sucursal_destino'] = ($this->formData['id_sucursal_destino'] ?? null) ?: null;
+        $this->formData['id_sucursal_destino'] = $this->validateDestinationAgency($this->formData['ciudad_destino'], $this->formData['id_sucursal_destino'], 'formData.id_sucursal_destino');
         $paymentMethod = FormasPago::withTrashed()->find($this->formData['id_forma_pago'] ?? null);
         $requiresBankDetails = $this->requiresBankDetails($paymentMethod);
 
@@ -347,17 +383,15 @@ class CabeceraManager extends Component
             'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
         ]);
 
-        if (! empty($validated['formData']['id_sucursal_destino'])
-            && mb_strtoupper($this->branchCity($validated['formData']['id_sucursal_destino'])) !== mb_strtoupper($validated['formData']['ciudad_destino'])) {
-            $this->addError('formData.id_sucursal_destino', 'La agencia debe pertenecer a la ciudad de destino seleccionada.');
-
-            return;
-        }
-
         DB::transaction(function () use ($validated, $currentUser, $currentUserId, $requiresBankDetails, $paymentMethod, $guide): void {
             $guideData = $validated['formData'];
+            if ($this->isCajaContext() && $guide) {
+                $guideData['nom_destinatario'] = $guide->nom_destinatario;
+            }
             $guideData['ciudad_origen'] = mb_strtoupper($guideData['ciudad_origen']);
-            $guideData['ciudad_destino'] = mb_strtoupper($guideData['ciudad_destino']);
+            if (! $this->isCajaContext()) {
+                $guideData['ciudad_destino'] = mb_strtoupper($guideData['ciudad_destino']);
+            }
 
             $rawTrans = trim((string) ($guideData['num_guia_trans'] ?? ''));
             $guideData['num_guia_trans'] = $rawTrans !== '' ? (int) $rawTrans : null;
@@ -473,6 +507,7 @@ class CabeceraManager extends Component
         if (count($ids) !== $originalDetails->count()) {
             abort(403, 'No puedes quitar líneas de la guía.');
         }
+        $branch = $this->validateDestinationAgency($destination, $branch, 'formData.id_sucursal_destino');
         $data = validator(['ciudad_destino' => $destination, 'id_sucursal_destino' => $branch, 'detalles' => $lines], [
             'ciudad_destino' => ['required', 'string', 'max:50'],
             'id_sucursal_destino' => ['nullable', 'integer', 'exists:sucursal,id_sucursal'],
@@ -481,9 +516,6 @@ class CabeceraManager extends Component
             'detalles.*.cantidad' => ['required', 'integer', 'min:1'],
             'detalles.*.v_unitario' => ['required', 'numeric', 'min:0'],
         ])->validate();
-        if ($branch !== null && mb_strtoupper($this->branchCity($branch)) !== mb_strtoupper($destination)) {
-            throw ValidationException::withMessages(['formData.id_sucursal_destino' => 'La agencia debe pertenecer a la ciudad de destino seleccionada.']);
-        }
         DB::transaction(function () use ($guide, $data, $originalDetails): void {
             $guide->update(['ciudad_destino' => $data['ciudad_destino'], 'id_sucursal_destino' => $data['id_sucursal_destino']]);
             $flete = 0.0;
@@ -501,6 +533,20 @@ class CabeceraManager extends Component
         });
         $this->showModal = false;
         $this->alertSuccess();
+    }
+
+    protected function validateDestinationAgency(?string $city, mixed $branch, string $field): ?int
+    {
+        $branches = Sucursal::activeForCity($city)->pluck('id_sucursal');
+        $branch = $branch === '' || $branch === null ? null : $branch;
+        if ($branch !== null && (! ctype_digit((string) $branch) || ! $branches->contains(fn ($id): bool => (string) $id === (string) $branch))) {
+            throw ValidationException::withMessages([$field => 'La agencia debe estar activa y pertenecer a la ciudad de destino seleccionada.']);
+        }
+        if ($branch === null && $branches->isNotEmpty()) {
+            throw ValidationException::withMessages([$field => 'Selecciona una agencia de destino; esta ciudad tiene agencias activas.']);
+        }
+
+        return $branch === null ? null : (int) $branch;
     }
 
     public function prepareDelete(int $id): void
@@ -544,6 +590,30 @@ class CabeceraManager extends Component
     public function render()
     {
         $search = trim($this->search);
+
+        return view('livewire.resources.cabecera-manager', [
+            ...$this->guideFormViewData(),
+            'guides' => Cabecera::query()
+                ->forGuideManagement($this->currentUser())
+                ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'), 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
+                ->when($search !== '', function ($query) use ($search): void {
+                    $query->where(function ($query) use ($search): void {
+                        $query->where('num_guia', 'like', "%{$search}%")
+                            ->orWhere('nom_remitente', 'like', "%{$search}%")
+                            ->orWhere('nom_destinatario', 'like', "%{$search}%")
+                            ->orWhereHas('persona', fn ($personQuery) => $personQuery->where('nombre', 'like', "%{$search}%")->orWhere('num_dni', 'like', "%{$search}%"));
+                    });
+                })
+                ->latest('id_cabecera')
+                ->paginate(10),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function guideFormViewData(): array
+    {
         $clientSearchTerm = trim($this->clientSearch);
         $shouldSearchClients = $this->showModal
             && ! $this->isViewing
@@ -567,22 +637,9 @@ class CabeceraManager extends Component
                 ->get();
         }
 
-        return view('livewire.resources.cabecera-manager', [
+        return [
             'clientResults' => $clientResults,
             'showNoClientResults' => $shouldSearchClients && $clientResults->isEmpty(),
-            'guides' => Cabecera::query()
-                ->forGuideManagement($this->currentUser())
-                ->with(['persona', 'sucursal' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'), 'sucursalDestino' => fn ($query) => $query->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad')])
-                ->when($search !== '', function ($query) use ($search): void {
-                    $query->where(function ($query) use ($search): void {
-                        $query->where('num_guia', 'like', "%{$search}%")
-                            ->orWhere('nom_remitente', 'like', "%{$search}%")
-                            ->orWhere('nom_destinatario', 'like', "%{$search}%")
-                            ->orWhereHas('persona', fn ($personQuery) => $personQuery->where('nombre', 'like', "%{$search}%")->orWhere('num_dni', 'like', "%{$search}%"));
-                    });
-                })
-                ->latest('id_cabecera')
-                ->paginate(10),
             'sucursales' => Sucursal::query()
                 ->when($this->currentUser()?->canManageGuidesAcrossBranches() && ! $this->currentUser()?->isAdministrator(), function ($query): void {
                     $query->withoutGlobalScope(AssignedBranchScope::class)
@@ -597,14 +654,11 @@ class CabeceraManager extends Component
                 ->get(),
             'sucursalesDestino' => $destinationCity === ''
                 ? collect()
-                : Sucursal::withoutGlobalScope(AssignedBranchScope::class)
+                : Sucursal::activeForCity($destinationCity)
                     ->with('ciudad')
-                    ->whereHas(
-                        'ciudad',
-                        fn ($cityQuery) => $cityQuery->where('descripcion', $destinationCity),
-                    )
                     ->orderBy('nombre')
                     ->get(),
+            'cajaContext' => $this->isCajaContext(),
             'requiresBankDetails' => $this->requiresBankDetails(FormasPago::withTrashed()->find($this->formData['id_forma_pago'] ?? null)),
             'motivos' => MotivoTraslado::query()->orderBy('descripcion')->get(),
             'formasPago' => FormasPago::query()->orderBy('descripcion')->get(),
@@ -615,10 +669,10 @@ class CabeceraManager extends Component
             'cargos' => $this->showQuickCustomerModal
                 ? Cargo::query()->where('estado', '1')->orderBy('descripcion')->get()
                 : collect(),
-        ]);
+        ];
     }
 
-    private function currentUser(): ?User
+    protected function currentUser(): ?User
     {
         $user = Auth::user();
 
@@ -689,7 +743,7 @@ class CabeceraManager extends Component
         $currentUser = $this->currentUser();
         $guide = Cabecera::query()
             ->forGuideManagement($currentUser)
-            ->with(['persona' => fn ($query) => $query->withTrashed(), 'detalles' => fn ($query) => $query->forGuideManagement($currentUser)])
+            ->with(['persona' => fn ($query) => $query->withTrashed(), 'sucursalDestino.ciudad', 'detalles' => fn ($query) => $query->forGuideManagement($currentUser)])
             ->findOrFail($id);
 
         $this->selectedId = $guide->id_cabecera;
@@ -699,6 +753,18 @@ class CabeceraManager extends Component
             $this->formData[$field] = Ciudad::query()->get(['descripcion'])
                 ->first(fn (Ciudad $city): bool => mb_strtoupper($city->descripcion) === $storedCity)?->descripcion
                 ?? $this->formData[$field];
+        }
+        if ($guide->sucursalDestino?->ciudad && Str::ascii(Str::upper($guide->sucursalDestino->ciudad->descripcion)) !== Str::ascii(Str::upper((string) $this->formData['ciudad_destino']))) {
+            $this->formData['ciudad_destino'] = $guide->sucursalDestino->ciudad->descripcion;
+        }
+        if ($guide->id_sucursal_destino && ! Sucursal::activeForCity((string) $this->formData['ciudad_destino'])->whereKey($guide->id_sucursal_destino)->exists()) {
+            $this->formData['id_sucursal_destino'] = '';
+        }
+        if (empty($this->formData['id_sucursal_destino'])) {
+            $branches = Sucursal::activeForCity((string) $this->formData['ciudad_destino'])->limit(2)->get(['id_sucursal']);
+            if ($branches->count() === 1) {
+                $this->formData['id_sucursal_destino'] = (string) $branches->sole()->id_sucursal;
+            }
         }
         $this->formData['fecha_emision'] = $guide->fecha_emision->format('Y-m-d\TH:i');
         $this->formData['fecha_recepcion'] = $guide->fecha_recepcion?->format('Y-m-d\TH:i') ?? '';

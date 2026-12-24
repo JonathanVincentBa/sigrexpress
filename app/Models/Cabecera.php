@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Scopes\AssignedBranchScope;
+use App\Services\LegacyBranchCityAliases;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id_cabecera
@@ -151,9 +153,22 @@ class Cabecera extends Model
      */
     protected function origenCompleto(): Attribute
     {
-        return Attribute::get(fn (): string => self::formatearOrigen(
+        return Attribute::get(fn (): string => self::formatearUbicacion(
+            $this->ciudad_origen,
             $this->sucursal?->nombre,
-            $this->ciudad_origen ?: $this->sucursal?->ciudad?->descripcion,
+            $this->sucursal?->ciudad?->descripcion,
+        ));
+    }
+
+    /**
+     * @return Attribute<string, never>
+     */
+    protected function destinoCompleto(): Attribute
+    {
+        return Attribute::get(fn (): string => self::formatearUbicacion(
+            $this->ciudad_destino,
+            $this->sucursalDestino?->nombre,
+            $this->sucursalDestino?->ciudad?->descripcion,
         ));
     }
 
@@ -174,25 +189,48 @@ class Cabecera extends Model
      */
     protected function destinoFormateado(): Attribute
     {
-        return Attribute::get(fn (): string => self::formatearOrigen(
-            $this->sucursalDestino?->nombre,
-            $this->ciudad_destino ?: $this->sucursalDestino?->ciudad?->descripcion,
-        ));
+        return Attribute::get(fn (): string => $this->destino_completo);
     }
 
     /**
-     * Combina agencia y ciudad como "Agencia - Ciudad" sin duplicar valores idénticos ni dejar guiones sueltos.
+     * Compatibilidad con llamadas existentes; mantiene el orden agencia, ciudad.
      */
     public static function formatearOrigen(?string $agencia, ?string $ciudad): string
     {
+        return self::formatearUbicacion($ciudad, $agencia);
+    }
+
+    public static function formatearDestino(?string $agencia, ?string $ciudad): string
+    {
+        return self::formatearUbicacion($ciudad, $agencia);
+    }
+
+    public static function formatearUbicacion(?string $ciudad, ?string $agencia, ?string $ciudadAgencia = null): string
+    {
         $agencia = trim((string) $agencia);
         $ciudad = trim((string) $ciudad);
+        $ciudadAgencia = trim((string) $ciudadAgencia);
 
-        if ($agencia === '' || mb_strtoupper($agencia) === mb_strtoupper($ciudad)) {
+        if ($agencia === '') {
+            return $ciudad !== '' ? $ciudad : $ciudadAgencia;
+        }
+        if ($ciudad !== '' && $ciudadAgencia !== '' && Str::ascii(Str::upper($ciudad)) === Str::ascii(Str::upper($ciudadAgencia))) {
+            $ciudad = $ciudadAgencia;
+        }
+        $alias = LegacyBranchCityAliases::ALIASES[Str::upper(trim($ciudad))] ?? null;
+        if ($alias !== null && $alias['branch'] !== null && $ciudadAgencia !== ''
+            && Str::ascii(Str::upper($alias['branch'])) === Str::ascii(Str::upper($agencia))
+            && Str::ascii(Str::upper($alias['city'])) === Str::ascii(Str::upper($ciudadAgencia))) {
+            $ciudad = $ciudadAgencia;
+        } elseif ($ciudad !== '' && $ciudadAgencia !== '' && Str::ascii(Str::upper($ciudad)) !== Str::ascii(Str::upper($ciudadAgencia))) {
+            return $ciudad;
+        }
+        $ciudad = $ciudad !== '' ? $ciudad : $ciudadAgencia;
+        if ($ciudad === '' || Str::ascii(Str::upper($agencia)) === Str::ascii(Str::upper($ciudad))) {
             return $ciudad !== '' ? $ciudad : $agencia;
         }
 
-        return $ciudad === '' ? $agencia : "{$agencia} - {$ciudad}";
+        return "{$ciudad} - {$agencia}";
     }
 
     /**

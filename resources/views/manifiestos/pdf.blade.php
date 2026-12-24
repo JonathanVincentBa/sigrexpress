@@ -40,7 +40,7 @@
                     <td>{{ $guide->nom_remitente }}</td>
                     <td>{{ $guide->nom_destinatario }}</td>
                     <td>{{ $guide->origen_completo }}</td>
-                    <td>{{ $guide->destino_formateado }}</td>
+                    <td>{{ $guide->destino_completo }}</td>
                     <td>{{ $guide->estado_tracking }}</td>
                     <td>{{ $guide->detalles->pluck('descripcion')->implode(', ') }}</td>
                 </tr>

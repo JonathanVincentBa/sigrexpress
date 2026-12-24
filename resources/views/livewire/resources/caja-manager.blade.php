@@ -48,7 +48,7 @@
                             <td><strong>{{ $guia->num_guia }}</strong></td>
                             <td>{{ $guia->usuario?->name ?? '—' }}</td>
                             <td>{{ $guia->origen_completo }}</td>
-                            <td>{{ $guia->destino_formateado }}</td>
+                            <td>{{ $guia->destino_completo }}</td>
                             <td>{{ $guia->nom_remitente }}</td>
                             <td>{{ $guia->created_at?->format('d/m/Y H:i') }}</td>
                             <td>${{ number_format((float) $guia->valor_guia, 2) }}</td>
@@ -96,198 +96,7 @@
         @endif
     </section>
 
-    {{-- Modal: Edición de Guía en Caja --}}
-    @if ($editingId !== null)
-        <div class="resource-modal-backdrop" role="dialog" aria-modal="true">
-            <div class="resource-modal resource-modal-lg">
-                <div class="resource-modal-header">
-                    <div>
-                        <span class="eyebrow">Edición de Guía en Caja</span>
-                        <h2>Guía N.º {{ $edit_num_guia }}</h2>
-                    </div>
-                    <button type="button" wire:click="cerrarEdicion" class="close-btn" aria-label="Cerrar">×</button>
-                </div>
-
-                <form wire:submit="guardarEdicion">
-                    <div class="resource-modal-body space-y-5">
-                        <div class="form-grid form-grid-3">
-                            <div class="field">
-                                <label for="edit_num_guia">Número de guía</label>
-                                <input id="edit_num_guia" type="number" wire:model="edit_num_guia" class="control tabular-nums" required>
-                                @error('edit_num_guia') <span class="field-error">{{ $message }}</span> @enderror
-                            </div>
-
-                            <div class="field">
-                                <label for="edit_id_forma_pago">Forma de pago</label>
-                                <select id="edit_id_forma_pago" wire:model="edit_id_forma_pago" class="control" required>
-                                    @foreach ($formasPago as $for)
-                                        <option value="{{ $for->id_formas_pago }}">{{ $for->descripcion }}</option>
-                                    @endforeach
-                                </select>
-                                @error('edit_id_forma_pago') <span class="field-error">{{ $message }}</span> @enderror
-                            </div>
-
-                            <div class="field">
-                                <label for="edit_recargo">Recargo</label>
-                                <input id="edit_recargo" type="number" step="0.01" wire:model="edit_recargo" wire:change="recalcularTotalesEdicion" class="control tabular-nums">
-                                @error('edit_recargo') <span class="field-error">{{ $message }}</span> @enderror
-                            </div>
-
-                            <div class="field">
-                                <label for="edit_ciudad_origen_search">Ciudad origen (buscador predictivo)</label>
-                                <input
-                                    id="edit_ciudad_origen_search"
-                                    type="search"
-                                    wire:model.live.debounce.150ms="origenSearch"
-                                    placeholder="Escribe para buscar ciudad origen..."
-                                    class="control"
-                                    autocomplete="off"
-                                >
-                                <div class="mt-1.5 max-h-32 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 divide-y divide-slate-100">
-                                    @forelse ($filteredOrigenes as $ciu)
-                                        <button
-                                            type="button"
-                                            wire:key="origen-opt-{{ $ciu->id_ciudad }}"
-                                            wire:click="seleccionarCiudadOrigen('{{ addslashes($ciu->descripcion) }}')"
-                                            class="w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-blue-50 {{ $edit_ciudad_origen === $ciu->descripcion ? 'bg-blue-50 font-bold text-blue-800' : 'text-slate-700' }}"
-                                        >
-                                            <span>{{ $ciu->descripcion }}</span>
-                                            @if ($edit_ciudad_origen === $ciu->descripcion)
-                                                <span class="badge active">Seleccionada</span>
-                                            @endif
-                                        </button>
-                                    @empty
-                                        <div class="px-3 py-2 text-xs text-slate-400">Sin coincidencias</div>
-                                    @endforelse
-                                </div>
-                                @error('edit_ciudad_origen') <span class="field-error">{{ $message }}</span> @enderror
-                            </div>
-
-                            <div class="field">
-                                <label for="edit_ciudad_destino_search">Ciudad destino (buscador predictivo)</label>
-                                <input
-                                    id="edit_ciudad_destino_search"
-                                    type="search"
-                                    wire:model.live.debounce.150ms="destinoSearch"
-                                    placeholder="Escribe para buscar ciudad destino..."
-                                    class="control"
-                                    autocomplete="off"
-                                >
-                                <div class="mt-1.5 max-h-32 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 divide-y divide-slate-100">
-                                    @forelse ($filteredDestinos as $ciu)
-                                        <button
-                                            type="button"
-                                            wire:key="destino-opt-{{ $ciu->id_ciudad }}"
-                                            wire:click="seleccionarCiudadDestino('{{ addslashes($ciu->descripcion) }}')"
-                                            class="w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-blue-50 {{ $edit_ciudad_destino === $ciu->descripcion ? 'bg-blue-50 font-bold text-blue-800' : 'text-slate-700' }}"
-                                        >
-                                            <span>{{ $ciu->descripcion }}</span>
-                                            @if ($edit_ciudad_destino === $ciu->descripcion)
-                                                <span class="badge active">Seleccionada</span>
-                                            @endif
-                                        </button>
-                                    @empty
-                                        <div class="px-3 py-2 text-xs text-slate-400">Sin coincidencias</div>
-                                    @endforelse
-                                </div>
-                                @error('edit_ciudad_destino') <span class="field-error">{{ $message }}</span> @enderror
-                            </div>
-
-                            <div class="field">
-                                <label for="edit_remitente_search">Remitente (buscador predictivo)</label>
-                                <input
-                                    id="edit_remitente_search"
-                                    type="search"
-                                    wire:model.live.debounce.150ms="remitenteSearch"
-                                    placeholder="Escribe para buscar remitente..."
-                                    class="control"
-                                    autocomplete="off"
-                                >
-                                <div class="mt-1.5 max-h-32 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 divide-y divide-slate-100">
-                                    @forelse ($filteredPersonas as $per)
-                                        <button
-                                            type="button"
-                                            wire:key="rem-opt-{{ $per->id_persona }}"
-                                            wire:click="seleccionarRemitente({{ $per->id_persona }}, '{{ addslashes($per->nombre) }}')"
-                                            class="w-full text-left px-3 py-1.5 text-xs flex items-center justify-between hover:bg-blue-50 {{ (string) $edit_id_persona === (string) $per->id_persona ? 'bg-blue-50 font-bold text-blue-800' : 'text-slate-700' }}"
-                                        >
-                                            <span>{{ $per->nombre }}</span>
-                                            @if ((string) $edit_id_persona === (string) $per->id_persona)
-                                                <span class="badge active">Seleccionado</span>
-                                            @endif
-                                        </button>
-                                    @empty
-                                        <div class="px-3 py-2 text-xs text-slate-400">Sin coincidencias</div>
-                                    @endforelse
-                                </div>
-                                @error('edit_id_persona') <span class="field-error">{{ $message }}</span> @enderror
-                            </div>
-                        </div>
-
-                        <div class="field">
-                            <label for="edit_nota">Nota</label>
-                            <textarea id="edit_nota" wire:model="edit_nota" rows="3" class="control"></textarea>
-                        </div>
-
-                        <div class="table-wrap rounded-xl border border-slate-200">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th class="text-center">Cantidad</th>
-                                        <th>Descripción</th>
-                                        <th class="text-right">V. Unitario</th>
-                                        <th class="text-right">V. Parcial</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach ($editDetalles as $idx => $det)
-                                        <tr wire:key="caja-det-{{ $det['id_detalle'] }}">
-                                            <td class="text-center">
-                                                <input type="number" wire:model="editDetalles.{{ $idx }}.cantidad" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-24 text-center">
-                                            </td>
-                                            <td>
-                                                <input type="text" wire:model="editDetalles.{{ $idx }}.descripcion" class="control" readonly>
-                                            </td>
-                                            <td class="text-right">
-                                                <input type="number" step="0.01" wire:model="editDetalles.{{ $idx }}.v_unitario" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-28 text-right ml-auto">
-                                            </td>
-                                            <td class="text-right font-semibold tabular-nums">
-                                                ${{ number_format((float) ($det['v_parcial'] ?? 0), 2) }}
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                                <tfoot>
-                                    <tr>
-                                        <td colspan="2"></td>
-                                        <td class="text-right font-bold">Flete</td>
-                                        <td class="text-right font-bold tabular-nums">${{ $edit_flete }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td colspan="2"></td>
-                                        <td class="text-right font-bold">Prima</td>
-                                        <td class="text-right">
-                                            <input type="number" step="0.01" wire:model="edit_prima" wire:change="recalcularTotalesEdicion" class="control tabular-nums w-28 text-right ml-auto">
-                                        </td>
-                                    </tr>
-                                    <tr>
-                                        <td colspan="2"></td>
-                                        <td class="text-right font-bold">Valor guía</td>
-                                        <td class="text-right font-bold text-emerald-700 tabular-nums">${{ $edit_valor_guia }}</td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="resource-modal-footer">
-                        <button type="button" wire:click="cerrarEdicion" class="button secondary">Cancelar</button>
-                        <button type="submit" class="button primary">Guardar</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    @endif
+    @include('livewire.resources.partials.guide-form', ['showGuideList' => false])
 
     {{-- Modal: Confirmar Pago / Cancelar Guía --}}
     @if ($confirmingPayId !== null)
@@ -376,7 +185,7 @@
                                     <tr>
                                         <th>Num. Guía</th>
                                         <th>Origen</th>
-                                        <th>Ciudad Destino</th>
+                                        <th>Destino</th>
                                         <th>Remitente</th>
                                         <th>Fecha de Cancelación</th>
                                         <th class="text-right">Valor de la Guía</th>
@@ -387,7 +196,7 @@
                                         <tr wire:key="caja-dia-{{ $guia->id_cabecera }}">
                                             <td class="font-semibold tabular-nums">{{ $guia->num_guia }}</td>
                                             <td>{{ $guia->origen_completo }}</td>
-                                                                                        <td>{{ $guia->destino_completo }}</td>
+                                            <td>{{ $guia->destino_completo }}</td>
                                             <td>{{ $guia->nom_remitente }}</td>
                                             <td class="tabular-nums">{{ $guia->fecha_cancelacion }}</td>
                                             <td class="text-right font-semibold tabular-nums">${{ number_format((float) $guia->valor_guia, 2) }}</td>

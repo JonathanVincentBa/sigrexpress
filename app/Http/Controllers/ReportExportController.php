@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ReportesExport;
+use App\Models\Cabecera;
 use App\Models\User;
 use App\Services\GuideReportQuery;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -17,6 +18,18 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ReportExportController extends Controller
 {
+    public function guidePdf(Request $request, int $guide): Response
+    {
+        $actor = $request->user() instanceof User ? $request->user() : null;
+        $guide = Cabecera::query()->forGuideManagement($actor)
+            ->with(['sucursal.ciudad', 'sucursalDestino.ciudad', 'detalles', 'formaPago'])
+            ->findOrFail($guide);
+
+        return Pdf::loadView('reports.pdf.guia', ['guide' => $guide])
+            ->setPaper('a4', 'portrait')
+            ->download('Guia-'.$guide->num_guia.'.pdf');
+    }
+
     public function downloadPdf(Request $request, GuideReportQuery $reports): Response
     {
         $filters = $this->validatedFilters($request, $reports);

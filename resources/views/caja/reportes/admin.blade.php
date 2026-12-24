@@ -35,7 +35,7 @@
                     <tr>
                         <td>{{ $guia->num_guia }}</td>
                         <td>{{ $guia->origen_completo }}</td>
-                        <td>{{ $guia->destino_formateado }}</td>
+                        <td>{{ $guia->destino_completo }}</td>
                         <td style="width: 15%;">{{ $guia->nom_remitente }}</td>
                         <td style="width: 15%;">{{ $guia->fecha_cancelacion?->format('Y-m-d H:i:s') }}</td>
                         <td class="text-right">{{ number_format((float) $guia->valor_guia, 2) }}</td>

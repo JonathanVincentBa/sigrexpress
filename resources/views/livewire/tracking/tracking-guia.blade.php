@@ -53,8 +53,8 @@
                         <dl class="mt-6 grid gap-5 sm:grid-cols-2">
                             <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Remitente</dt><dd class="mt-1 font-semibold">{{ $guide->nom_remitente }}</dd></div>
                             <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Destinatario</dt><dd class="mt-1 font-semibold">{{ $guide->nom_destinatario }}</dd></div>
-                            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Origen</dt><dd class="mt-1 font-semibold">{{ $guide->ciudad_origen }}</dd></div>
-                            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Destino</dt><dd class="mt-1 font-semibold">{{ $guide->ciudad_destino }}</dd></div>
+                            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Origen</dt><dd class="mt-1 font-semibold">{{ $guide->origen_completo }}</dd></div>
+                            <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Destino</dt><dd class="mt-1 font-semibold">{{ $guide->destino_completo }}</dd></div>
                             <div><dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Emisión</dt><dd class="mt-1 font-semibold">{{ $guide->fecha_emision?->format('d/m/Y') }}</dd></div>
                         </dl>
                         @if ($guide->detalles->isNotEmpty())

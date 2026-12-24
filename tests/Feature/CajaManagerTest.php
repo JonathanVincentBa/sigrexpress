@@ -1,6 +1,7 @@
 <?php
 
 use App\Exports\ReporteGeneralExport;
+use App\Livewire\Resources\CabeceraManager;
 use App\Livewire\Resources\CajaManager;
 use App\Livewire\Resources\ReportesManager;
 use App\Models\Cabecera;
@@ -15,6 +16,7 @@ use App\Models\Sucursal;
 use App\Models\User;
 use App\Services\GuideReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -302,13 +304,13 @@ it('lets a secretary edit a guide and its details from another agency in caja', 
         ->assertSee('889990011')
         ->call('abrirEdicion', $guide->id_cabecera)
         ->assertSet('editingId', $guide->id_cabecera)
-        ->assertSet('editDetalles.0.id_detalle', $detail->id_detalle)
-        ->set('editDetalles.0.descripcion', 'Paquete editado')
+        ->assertSet('detalles.0.id_detalle', $detail->id_detalle)
+        ->set('detalles.0.cantidad', 3)
         ->call('guardarEdicion')
         ->assertHasNoErrors()
         ->assertSet('editingId', null);
 
-    expect($detail->fresh()->descripcion)->toBe('Paquete editado')
+    expect($detail->fresh()->cantidad)->toBe(3)
         ->and($guide->fresh()->id_sucursal)->toBe($guide->id_sucursal);
 });
 
@@ -323,7 +325,7 @@ it('preserves the cancelling user when a secretary edits an already cancelled gu
     $this->actingAs($secretary);
     Livewire::test(CajaManager::class)
         ->call('abrirEdicion', $guide->id_cabecera)
-        ->set('edit_nota', 'Cambio administrativo')
+        ->set('formData.nota', 'Cambio administrativo')
         ->call('guardarEdicion')
         ->assertHasNoErrors();
 
@@ -642,13 +644,13 @@ it('lets a branch-restricted cashier pay a pending guide from another branch', f
         ->and($guide->id_sucursal)->not->toBe($otherBranch->id_sucursal);
 });
 
-it('formats destination as branch and city, falling back to the city alone', function () {
+it('formats destination as city and branch, falling back to the city alone', function () {
     [$guide] = createCajaTestGuide(User::factory()->create(), 889990003);
 
     expect($guide->destino_formateado)->toBe('Guayaquil');
 
     $guide->update(['id_sucursal_destino' => $guide->id_sucursal, 'ciudad_destino' => 'Quito']);
-    expect($guide->fresh('sucursalDestino.ciudad')->destino_formateado)->toBe('Agencia de caja - Quito');
+    expect($guide->fresh('sucursalDestino.ciudad')->destino_formateado)->toBe('Quito - Agencia de caja');
 
     $user = User::factory()->create();
     $this->actingAs($user);
@@ -657,7 +659,7 @@ it('formats destination as branch and city, falling back to the city alone', fun
         'fecha_final' => now()->toDateString(),
     ])['guias']->firstWhere('id_cabecera', $guide->id_cabecera);
 
-    expect($row?->destino_completo)->toBe('Agencia de caja - Quito');
+    expect($row?->destino_completo)->toBe('Quito - Agencia de caja');
 });
 
 it('does not register payment again for a cancelled guide', function () {
@@ -900,13 +902,13 @@ it('shows the issuing agency in reports and a combined origin in grids, falling 
     $guide->load('sucursal.ciudad');
 
     expect($guide->agencia_origen)->toBe('Agencia de caja')
-        ->and($guide->origen_completo)->toBe('Agencia de caja - Quito');
+        ->and($guide->origen_completo)->toBe('Quito - Agencia de caja');
 
     $closing = app(GuideReportService::class)->obtenerCierreDiarioUsuario($cashier->id, $today, $today);
     $row = $closing['guias']->first();
 
     expect($row->origen_reporte)->toBe('Agencia de caja')
-        ->and($row->origen_completo)->toBe('Agencia de caja - Quito');
+        ->and($row->origen_completo)->toBe('Quito - Agencia de caja');
 
     $guide->sucursal->update(['nombre' => 'QUITO']);
     expect($guide->fresh('sucursal')->origen_completo)->toBe('Quito');
@@ -932,9 +934,9 @@ it('updates a guide and recalculates its detail and cash totals', function () {
 
     Livewire::test(CajaManager::class)
         ->call('abrirEdicion', $guide->id_cabecera)
-        ->set('editDetalles.0.cantidad', 3)
-        ->set('editDetalles.0.v_unitario', '1.239')
-        ->set('edit_recargo', '0.105')
+        ->set('detalles.0.cantidad', 3)
+        ->set('detalles.0.v_unitario', '1.239')
+        ->set('formData.recargo', '0.105')
         ->call('guardarEdicion')
         ->assertHasNoErrors()
         ->assertSet('editingId', null);
@@ -947,4 +949,173 @@ it('updates a guide and recalculates its detail and cash totals', function () {
         ->and((float) $guide->flete)->toBe(3.72)
         ->and((float) $guide->recargo)->toBe(0.11)
         ->and((float) $guide->valor_guia)->toBe(3.83);
+});
+
+it('preselects and updates destination agencies in caja and exposes the same location in reports', function () {
+    $user = User::factory()->create();
+    assignCajaTestRole($user, 'Administrador');
+    $user->givePermissionTo([cajaTestPermission('cajas.ver'), cajaTestPermission('cajas.gestionar'), cajaTestPermission('guias.ver')]);
+    [$guide] = createCajaTestGuide($user, 889991001);
+    $origin = Sucursal::query()->findOrFail($guide->id_sucursal);
+    $cuenca = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $agency = $origin->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Agencia Cuenca']);
+    $agency->save();
+    $otherAgency = $origin->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Bodega Cuenca']);
+    $otherAgency->save();
+    $loja = Ciudad::query()->create(['descripcion' => 'Loja', 'estado' => '1']);
+    $guide->update(['ciudad_destino' => 'Cuenca', 'id_sucursal_destino' => $agency->id_sucursal]);
+    $this->actingAs($user);
+
+    $component = Livewire::test(CajaManager::class)
+        ->assertSee('Cuenca - Agencia Cuenca')
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertSet('formData.ciudad_destino', 'Cuenca')
+        ->assertSet('formData.id_sucursal_destino', $agency->id_sucursal)
+        ->assertSeeHtml('id="guide-destination-branch"')
+        ->assertSee('Bodega Cuenca')
+        ->set('formData.id_sucursal_destino', $otherAgency->id_sucursal)
+        ->call('guardarEdicion')
+        ->assertHasNoErrors()
+        ->assertSee('Cuenca - Bodega Cuenca');
+
+    $row = app(GuideReportService::class)->obtenerDatos('todas', [
+        'fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString(),
+    ])['guias']->firstWhere('id_cabecera', $guide->id_cabecera);
+    $export = new ReporteGeneralExport(collect([$row]));
+    expect($row->destino_completo)->toBe('Cuenca - Bodega Cuenca')
+        ->and($export->map($row)[3])->toBe('Cuenca - Bodega Cuenca')
+        ->and($export->map($row)[2])->toBe('Quito - Agencia de caja');
+
+    $report = app(GuideReportService::class)->obtenerDatos('todas', [
+        'fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString(),
+    ]);
+    $html = view('reports.pdf.plantilla_maestra', [
+        'titulo' => 'Reporte', 'tipo' => 'todas',
+        'filtros' => ['fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString()],
+        ...$report,
+    ])->render();
+    expect($html)->toContain('Quito - Agencia de caja', 'Cuenca - Bodega Cuenca');
+
+    $this->get(route('resources.guias.pdf', $guide->id_cabecera))
+        ->assertOk()->assertHeader('content-type', 'application/pdf')
+        ->assertDownload('Guia-'.$guide->num_guia.'.pdf');
+
+    $component->call('abrirEdicion', $guide->id_cabecera)
+        ->set('formData.ciudad_destino', $loja->descripcion)
+        ->assertSet('formData.id_sucursal_destino', '')
+        ->assertDontSeeHtml('id="guide-destination-branch"')
+        ->assertSee('No hay agencias disponibles')
+        ->call('guardarEdicion')
+        ->assertHasNoErrors()
+        ->assertSee('Loja');
+
+    expect($guide->fresh()->id_sucursal_destino)->toBeNull()
+        ->and($guide->fresh()->destino_completo)->toBe('Loja');
+});
+
+it('validates caja agency ownership and only saves authorized secretary fields', function () {
+    $creator = User::factory()->create();
+    [$guide, $detail] = createCajaTestGuide($creator, 889991002);
+    $origin = Sucursal::query()->findOrFail($guide->id_sucursal);
+    $cuenca = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $agency = $origin->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Agencia Cuenca']);
+    $agency->save();
+    $secretary = User::factory()->create();
+    assignCajaTestRole($secretary, 'Secretaria');
+    $secretary->givePermissionTo(cajaTestPermission('cajas.gestionar'));
+    $this->actingAs($secretary);
+
+    $component = Livewire::test(CajaManager::class)
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->set('formData.ciudad_destino', 'Cuenca')
+        ->set('formData.id_sucursal_destino', $origin->id_sucursal)
+        ->call('guardarEdicion')
+        ->assertHasErrors(['formData.id_sucursal_destino']);
+
+    $component->set('formData.id_sucursal_destino', $agency->id_sucursal)
+        ->set('formData.num_guia', '123')
+        ->set('formData.ciudad_origen', 'CAMBIO NO AUTORIZADO')
+        ->set('formData.nota', 'CAMBIO NO AUTORIZADO')
+        ->set('formData.recargo', '99')
+        ->set('detalles.0.cantidad', 3)
+        ->set('detalles.0.v_unitario', 2)
+        ->call('guardarEdicion')
+        ->assertHasNoErrors();
+
+    expect($guide->fresh()->ciudad_destino)->toBe('Cuenca')
+        ->and($guide->fresh()->id_sucursal_destino)->toBe($agency->id_sucursal)
+        ->and($guide->fresh()->num_guia)->toBe(889991002)
+        ->and($guide->fresh()->ciudad_origen)->toBe('Quito')
+        ->and($guide->fresh()->nota)->toBeNull()
+        ->and((float) $guide->fresh()->recargo)->toBe(0.0)
+        ->and((float) $guide->fresh()->valor_guia)->toBe(6.0)
+        ->and((float) $detail->fresh()->v_parcial)->toBe(6.0);
+});
+
+it('shares the guide edit form in caja and protects recipient names from administrator tampering', function () {
+    $user = User::factory()->create();
+    assignCajaTestRole($user, 'Administrador');
+    $user->givePermissionTo(cajaTestPermission('cajas.gestionar'));
+    [$guide] = createCajaTestGuide($user, 889991004);
+    $origin = Sucursal::query()->findOrFail($guide->id_sucursal);
+    $cuenca = Ciudad::query()->create(['descripcion' => 'Cuenca', 'estado' => '1']);
+    $first = $origin->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Agencia Cuenca']);
+    $first->save();
+    $second = $origin->replicate()->fill(['id_ciudad' => $cuenca->id_ciudad, 'nombre' => 'Bodega Cuenca']);
+    $second->save();
+    $this->actingAs($user);
+
+    $component = Livewire::test(CajaManager::class)
+        ->call('abrirEdicion', $guide->id_cabecera)
+        ->assertSee('1. INFORMACIÓN GENERAL DE LA GUÍA')
+        ->assertSee('3. DESTINATARIO')
+        ->assertSee('4. LÍNEAS DE DETALLE Y COSTOS')
+        ->assertSee('El nombre del destinatario no se puede editar desde Caja.')
+        ->set('formData.ciudad_destino', 'Cuenca')
+        ->assertSet('formData.id_sucursal_destino', '')
+        ->assertSee('Agencia de destino')
+        ->set('formData.nom_destinatario', 'INTENTO DE CAMBIO')
+        ->call('guardarEdicion')
+        ->assertHasErrors(['formData.id_sucursal_destino']);
+
+    $component->set('formData.id_sucursal_destino', $second->id_sucursal)
+        ->call('guardarEdicion')
+        ->assertHasNoErrors()
+        ->assertSet('editingId', null);
+
+    expect($guide->fresh()->nom_destinatario)->toBe('Destinatario de caja')
+        ->and($guide->fresh()->id_sucursal_destino)->toBe($second->id_sucursal);
+
+    Livewire::test(CabeceraManager::class)
+        ->call('edit', $guide->id_cabecera)
+        ->set('formData.nom_destinatario', 'Destinatario autorizado')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($guide->fresh()->nom_destinatario)->toBe('DESTINATARIO AUTORIZADO');
+});
+
+it('uses city alone when a guide has no branch name or a zero destination branch', function () {
+    [$guide] = createCajaTestGuide(User::factory()->create(), 889991003);
+    $guide->update(['ciudad_destino' => 'Cuenca', 'id_sucursal_destino' => $guide->id_sucursal]);
+    $guide->sucursal->update(['nombre' => '   ']);
+    $guide->refresh();
+
+    expect($guide->origen_completo)->toBe('Quito')
+        ->and($guide->destino_completo)->toBe('Cuenca');
+
+    $driver = DB::connection()->getDriverName();
+    DB::statement($driver === 'sqlite' ? 'PRAGMA defer_foreign_keys = ON' : 'SET FOREIGN_KEY_CHECKS = 0');
+    try {
+        DB::table('cabecera')->where('id_cabecera', $guide->id_cabecera)->update(['id_sucursal_destino' => 0]);
+    } finally {
+        DB::statement($driver === 'sqlite' ? 'PRAGMA defer_foreign_keys = OFF' : 'SET FOREIGN_KEY_CHECKS = 1');
+    }
+
+    $row = app(GuideReportService::class)->obtenerDatos('todas', [
+        'fecha_inicio' => now()->toDateString(), 'fecha_final' => now()->toDateString(),
+    ])['guias']->firstWhere('id_cabecera', $guide->id_cabecera);
+    expect($guide->fresh()->destino_completo)->toBe('Cuenca')
+        ->and($row->origen_completo)->toBe('Quito')
+        ->and($row->destino_completo)->toBe('Cuenca');
 });

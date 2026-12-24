@@ -71,8 +71,8 @@ class CajaReportController extends Controller
             ->withoutGlobalScope(AssignedBranchScope::class)
             ->with([
                 'persona',
-                'sucursal' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class),
-                'sucursalDestino' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class),
+                'sucursal' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
+                'sucursalDestino' => fn ($q) => $q->withoutGlobalScope(AssignedBranchScope::class)->with('ciudad'),
                 'formaPago',
             ])
             ->where('estado', '1')

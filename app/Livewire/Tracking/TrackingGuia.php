@@ -78,7 +78,7 @@ class TrackingGuia extends Component
         $guide = $this->matchedGuideId === null
             ? null
             : Cabecera::query()
-                ->with('detalles:id_detalle,id_cabecera,descripcion,cantidad')
+                ->with(['detalles:id_detalle,id_cabecera,descripcion,cantidad', 'sucursal.ciudad', 'sucursalDestino.ciudad'])
                 ->where('estado', '1')
                 ->find($this->matchedGuideId);
 

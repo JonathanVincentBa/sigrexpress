@@ -58,7 +58,7 @@ class DashboardManager extends Component
 
             $recentBranchGuides = Cabecera::query()
                 ->where('id_sucursal', $userBranchId)
-                ->with(['persona'])
+                ->with(['persona', 'sucursal.ciudad', 'sucursalDestino.ciudad'])
                 ->latest('id_cabecera')
                 ->limit(8)
                 ->get();

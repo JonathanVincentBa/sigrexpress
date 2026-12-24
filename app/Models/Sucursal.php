@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\Auditable;
 use App\Models\Scopes\AssignedBranchScope;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -45,6 +46,21 @@ class Sucursal extends Model
     protected static function booted(): void
     {
         static::addGlobalScope(new AssignedBranchScope);
+    }
+
+    /**
+     * @return Builder<static>
+     */
+    public static function activeForCity(?string $city): Builder
+    {
+        $city = trim((string) $city);
+
+        return static::withoutGlobalScope(AssignedBranchScope::class)
+            ->where('estado', '1')
+            ->when($city === '', fn (Builder $query) => $query->whereRaw('1 = 0'))
+            ->whereHas('ciudad', function (Builder $query) use ($city): void {
+                $query->whereRaw('UPPER(TRIM(descripcion)) = UPPER(?)', [$city]);
+            });
     }
 
     /**

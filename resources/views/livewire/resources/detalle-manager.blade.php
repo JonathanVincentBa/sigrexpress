@@ -20,6 +20,8 @@
                 <thead>
                     <tr>
                         <th>Guía</th>
+                        <th>Origen</th>
+                        <th>Destino</th>
                         <th>Artículo / descripción</th>
                         <th>Cantidad</th>
                         <th>Valor unitario</th>
@@ -31,6 +33,8 @@
                     @forelse ($details as $detail)
                         <tr wire:key="detail-{{ $detail->id_detalle }}">
                             <td>#{{ $detail->cabecera?->num_guia ?? '—' }}</td>
+                            <td>{{ $detail->cabecera?->origen_completo ?? '—' }}</td>
+                            <td>{{ $detail->cabecera?->destino_completo ?? '—' }}</td>
                             <td>{{ $detail->descripcion }}</td>
                             <td>{{ $detail->cantidad }}</td>
                             <td>${{ number_format((float) $detail->v_unitario, 2) }}</td>
@@ -44,7 +48,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6">
+                            <td colspan="8">
                                 <div class="empty-state"><strong>No se encontraron detalles</strong><span>Agrega una línea o ajusta la búsqueda.</span></div>
                             </td>
                         </tr>
@@ -74,7 +78,7 @@
                                 <label for="detail-guide">Guía de remisión *</label>
                                 @if ($selectedGuide)
                                     <div class="control flex items-center justify-between gap-3">
-                                        <span>N.º {{ $selectedGuide->num_guia }} · {{ $selectedGuide->nom_destinatario }}</span>
+                                        <span>N.º {{ $selectedGuide->num_guia }} · {{ $selectedGuide->nom_destinatario }} · {{ $selectedGuide->origen_completo }} → {{ $selectedGuide->destino_completo }}</span>
                                         @unless ($isViewing)
                                             <button wire:click="clearGuide" type="button" class="text-button">Cambiar</button>
                                         @endunless
@@ -98,7 +102,7 @@
                                                     wire:click="selectGuide({{ $guide->id_cabecera }})"
                                                     type="button"
                                                     class="control text-left">
-                                                    N.º {{ $guide->num_guia }} · {{ $guide->nom_destinatario }}
+                                                    N.º {{ $guide->num_guia }} · {{ $guide->nom_destinatario }} · {{ $guide->origen_completo }} → {{ $guide->destino_completo }}
                                                 </button>
                                             @empty
                                                 <span class="muted">No se encontró una guía con ese número.</span>
